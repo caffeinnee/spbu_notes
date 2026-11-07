@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AttachmentController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\MonitoringController;
 use App\Http\Controllers\NoteController;
 use App\Http\Controllers\ProfileController;
 use Illuminate\Support\Facades\Route;
@@ -37,4 +38,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/notes/{note}/attachments', [AttachmentController::class, 'index']);
     Route::post('/notes/{note}/attachments', [AttachmentController::class, 'store']);
     Route::get('/attachments/{attachment}/download', [AttachmentController::class, 'download']);
+
+    // Menu Monitoring Khusus Admin/Manager (Fase 5 - Read-Only)
+    Route::prefix('monitoring')->group(function () {
+        Route::get('/notes', [MonitoringController::class, 'index']);
+        Route::get('/notes/{note}', [MonitoringController::class, 'show']);
+        Route::get('/notes/{note}/attachments', [MonitoringController::class, 'attachments']);
+        Route::get('/attachments/{attachment}/download', [MonitoringController::class, 'download']);
+        Route::get('/notes/{note}/attachments/{attachment}/download', [MonitoringController::class, 'downloadScoped']);
+    });
 });

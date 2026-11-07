@@ -15,8 +15,9 @@ use Illuminate\Auth\Access\HandlesAuthorization;
  *    - role ($user->role)   : Peran pengguna ('karyawan' atau 'admin_manager').
  * 2. Atribut Objek:
  *    - owner_id ($note->user_id) : ID pemilik dari catatan yang diakses.
+ *    - owner_role ($note->user->role) : Peran dari pemilik catatan.
  * 3. Tindakan (Action):
- *    - create, view, update, delete, monitor, uploadAttachment, viewAttachment.
+ *    - create, view, update, delete, monitorAny, monitor, uploadAttachment, viewAttachment.
  * 4. Keputusan:
  *    - Mengembalikan true (Izinkan) atau false (Tolak dengan HTTP 403 Forbidden).
  */
@@ -75,12 +76,25 @@ class NotePolicy
     }
 
     /**
-     * Tabel ABAC Baris 7:
+     * Tabel ABAC Baris 7 & 8:
      * Subjek   : admin_manager
-     * Objek    : catatan milik karyawan
-     * Tindakan : monitor (lihat/cari lewat menu monitoring)
-     * Kondisi  : subjek adalah admin_manager dan objek dimiliki oleh karyawan.
-     * Catatan  : Method ini disiapkan untuk Fase 5 (Monitoring Admin/Manager).
+     * Objek    : koleksi catatan karyawan
+     * Tindakan : akses menu monitoring (daftar catatan karyawan)
+     * Kondisi  : subjek memiliki role 'admin_manager'.
+     *            Karyawan ditolak (403 Forbidden).
+     */
+    public function monitorAny(User $user): bool
+    {
+        return $user->isAdmin();
+    }
+
+    /**
+     * Tabel ABAC Baris 7 & 8:
+     * Subjek   : admin_manager
+     * Objek    : catatan milik karyawan (owner_role == 'karyawan')
+     * Tindakan : monitor (lihat detail, cari, daftar lampiran, unduh lampiran)
+     * Kondisi  : subjek adalah admin_manager DAN objek dimiliki oleh karyawan.
+     *            Catatan milik admin sendiri atau admin lain bukan objek monitoring -> TOLAK 403.
      */
     public function monitor(User $user, Note $note): bool
     {
@@ -108,7 +122,7 @@ class NotePolicy
      * Tindakan : buka / unduh lampiran (view & download)
      * Kondisi  : Lewat endpoint reguler ini, hanya pemilik sah (user_id == owner_id).
      *            Karyawan lain ditolak (Baris 6).
-     *            Admin_manager dibatasi pada endpoint ini; akses monitoring admin baru diizinkan di Fase 5 (Baris 8).
+     *            Admin_manager dibatasi pada endpoint reguler ini; akses monitoring admin menggunakan endpoint monitoring khusus (Baris 8).
      */
     public function viewAttachment(User $user, Note $note): bool
     {

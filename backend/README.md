@@ -56,8 +56,10 @@ Semua akun dibuat dengan password default `password` (tersimpan dalam bentuk has
 ## Otorisasi Attribute-Based Access Control (ABAC)
 Pusat evaluasi otorisasi diimplementasikan secara tersentralisasi pada `App\Policies\NotePolicy`:
 - **Atribut Subjek**: `user_id` dan `role` (`karyawan` atau `admin_manager`).
-- **Atribut Objek**: `owner_id` (`note.user_id`).
-- **Keputusan**: Akses terhadap catatan maupun lampiran pengguna lain ditolak secara konsisten dengan status **HTTP 403 Forbidden** untuk semua role pada endpoint reguler, termasuk larangan upload dan download oleh `admin_manager` terhadap lampiran milik karyawan.
+- **Atribut Objek**: `owner_id` (`note.user_id`) dan `owner_role` (`note.user.role`).
+- **Keputusan**:
+  - Akses terhadap catatan maupun lampiran pengguna lain pada endpoint reguler ditolak secara konsisten dengan status **HTTP 403 Forbidden** untuk semua role (termasuk larangan ubah dan hapus oleh admin_manager terhadap catatan milik karyawan).
+  - Khusus subjek dengan peran `admin_manager`, diberikan hak akses baca (*read-only*) terhadap catatan milik `karyawan` melalui menu **Monitoring** (Tabel ABAC Baris 7 & 8). Catatan milik sesama admin bukan merupakan objek monitoring.
 
 ---
 
@@ -123,6 +125,26 @@ Seluruh endpoint PIN berada di balik middleware `auth:sanctum`:
   - Jika PIN salah 1x atau 2x: status 422 dengan informasi sisa percobaan.
   - Jika PIN salah 3x: status 429 Too Many Requests, dikunci selama 5 menit.
 
+### Monitoring Catatan Karyawan (Fase 5 - Read Only untuk Admin/Manager)
+Seluruh endpoint monitoring berada di balik middleware `auth:sanctum` dan hanya diizinkan untuk pengguna dengan peran `admin_manager`:
+- **GET `/api/monitoring/notes`**:
+  - Menampilkan seluruh catatan operasional milik pengguna ber-role `karyawan` (paginasi).
+  - Catatan milik admin sendiri tidak ditampilkan di sini.
+  - Parameter opsional `?q=<kata_kunci>`: mencari pada judul, isi, username pembuat, atau nama_lengkap pembuat.
+  - Catatan yang terkunci PIN tetap ditampilkan isinya dan ikut dicari di menu monitoring.
+  - Data identitas pembuat dibatasi hanya `id`, `username`, dan `nama_lengkap` (tanpa data pribadi sensitif).
+- **GET `/api/monitoring/notes/{note}`**:
+  - Menampilkan detail catatan milik karyawan (termasuk yang terkunci PIN dapat dibaca tanpa PIN).
+- **GET `/api/monitoring/notes/{note}/attachments`**:
+  - Menampilkan daftar lampiran dari catatan milik karyawan.
+- **GET `/api/monitoring/attachments/{attachment}/download`** (atau scoped `/notes/{note}/attachments/{attachment}/download`):
+  - Mengunduh berkas lampiran catatan karyawan (termasuk dari catatan terkunci tanpa PIN).
+- **Keamanan Tambahan**:
+  - Endpoint monitoring hanya menyediakan metode baca (`GET`). Akses dengan method `POST`, `PUT`, `PATCH`, atau `DELETE` ditolak dengan status **405 Method Not Allowed**.
+  - Karyawan yang mengakses endpoint monitoring ditolak dengan status **403 Forbidden**.
+  - Catatan milik sesama admin ditolak dengan status **403 Forbidden** di detail monitoring.
+  - Lampiran yang tidak cocok dengan catatan yang dituju pada scoped URL ditolak dengan status **404 Not Found**.
+
 ---
 
 ## Menjalankan Pengujian (Feature Tests)
@@ -130,18 +152,15 @@ Seluruh endpoint PIN berada di balik middleware `auth:sanctum`:
 cd backend
 php artisan test --testdox
 ```
-Pengujian mencakup:
-- Skenario 1 - 5: Registrasi, Login, Profil, Logout, dan Enkripsi Bcrypt.
+Pengujian mencakup 50 skenario pengujian komprehensif:
+- Skenario 1 - 5: Autentikasi, Registrasi (paksa role karyawan), Bcrypt, Profil, dan Logout.
 - Skenario 6 - 8: CRUD Catatan dan Pencarian dengan Parameter Binding.
 - Skenario 9: Unggah dan Unduh Lampiran Foto/Dokumen pada Penyimpanan Privat.
-- Skenario 10: Aktivasi PIN, hash bcrypt pada `pin_hash`, dan penyembunyian PIN mentah.
-- Skenario 11: PIN benar membuka catatan terkunci dan menghapus penghitung gagal.
-- Skenario 12: PIN salah < 3 kali ditolak (422) dan penghitung gagal bertambah.
-- Skenario 13: PIN salah 3 kali mengunci verifikasi selama 5 menit (429).
-- Skenario 14: Percobaan PIN sebelum 5 menit tetap ditolak (429) dengan sisa detik.
-- Skenario 15: Percobaan PIN setelah 5 menit diizinkan kembali (reset penghitung).
-- Skenario 18: Admin ubah/hapus catatan karyawan ditolak 403.
-- Skenario 19: Akses lintas pengguna terhadap catatan & lampiran ditolak 403.
-- Skenario 20: Akses tanpa login ke seluruh endpoint terproteksi ditolak 401.
-- Skenario 21: Pengecekan database bahwa password dan pin_hash berawalan `$2y$`.
-- Uji Tambahan Fase 4: Aktivasi ulang ditolak 409, non-pemilik ditolak 403 tanpa menyentuh cache rate limiter, isolasi lockout antar catatan, proteksi 423 pada show/update/delete/lampiran, kedaluwarsa izin 5 menit, penyembunyian isi di daftar, dan isolasi pencarian.
+- Skenario 10 - 15: Keamanan PIN Catatan, Verifikasi, Izin Buka Sementara 5 Menit, dan Rate Limiting (3x gagal -> 5 menit lockout 429).
+- Skenario 16: Monitoring Admin (daftar catatan karyawan, pencarian kata kunci & identitas pembuat, detail, dan unduh lampiran).
+- Skenario 17: Admin membuka catatan karyawan yang terkunci PIN beserta lampirannya lewat Monitoring tanpa PIN.
+- Skenario 18: Admin ubah/hapus catatan karyawan ditolak 403, dan endpoint monitoring menolak method non-GET dengan status 405.
+- Skenario 19: Karyawan dilarang mengakses catatan maupun lampiran milik pengguna lain (403).
+- Skenario 20: Akses tanpa token autentikasi ke seluruh endpoint catatan, profil, lampiran, dan monitoring ditolak 401.
+- Skenario 21: Pengecekan database bahwa `users.password` dan `notes.pin_hash` keduanya tersimpan sebagai hash bcrypt (`$2y$`).
+- Validasi Keamanan Lanjutan: Scoped binding 404, isolasi catatan admin dari menu monitoring, pencegahan data leakage (tanpa email/nomor_hp/pin_hash), dan proteksi catatan terkunci 423.
