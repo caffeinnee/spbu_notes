@@ -55,7 +55,7 @@ Semua akun dibuat dengan password default `password` (tersimpan dalam bentuk has
 Pusat evaluasi otorisasi diimplementasikan secara tersentralisasi pada `App\Policies\NotePolicy`:
 - **Atribut Subjek**: `user_id` dan `role` (`karyawan` atau `admin_manager`).
 - **Atribut Objek**: `owner_id` (`note.user_id`).
-- **Keputusan**: Akses terhadap catatan pengguna lain ditolak secara konsisten dengan status **HTTP 403 Forbidden** untuk semua role pada endpoint reguler, termasuk larangan ubah dan hapus oleh `admin_manager` terhadap catatan milik karyawan.
+- **Keputusan**: Akses terhadap catatan maupun lampiran pengguna lain ditolak secara konsisten dengan status **HTTP 403 Forbidden** untuk semua role pada endpoint reguler, termasuk larangan upload dan download oleh `admin_manager` terhadap lampiran milik karyawan.
 
 ---
 
@@ -83,6 +83,18 @@ Seluruh endpoint catatan berada di balik middleware `auth:sanctum`:
 - **DELETE `/api/notes/{id}`**:
   - Menghapus catatan milik sendiri. Menghapus catatan orang lain ditolak dengan 403 (termasuk oleh admin).
 
+### Lampiran Catatan (Fase 3)
+Seluruh endpoint lampiran berada di balik middleware `auth:sanctum`:
+- **POST `/api/notes/{note}/attachments`**:
+  - Mengunggah berkas lampiran (multipart/form-data, key `file`).
+  - Maksimal ukuran 5 MB. Validasi ekstensi dan MIME type nyata: foto (`jpg`, `jpeg`, `png`) dan dokumen (`pdf`, `docx`, `xlsx`).
+  - `jenis_file` ditentukan otomatis oleh server (`foto` atau `dokumen`).
+  - Disimpan pada private disk (`local`) dengan nama file acak (`hashName`). `path_file` disembunyikan dari JSON response.
+- **GET `/api/notes/{note}/attachments`**:
+  - Menampilkan daftar lampiran dari catatan milik sendiri. Pengguna lain ditolak 403.
+- **GET `/api/attachments/{attachment}/download`**:
+  - Mengunduh berkas lampiran yang lolos otorisasi ABAC. Pengguna lain dan admin ditolak 403.
+
 ---
 
 ## Menjalankan Pengujian (Feature Tests)
@@ -95,6 +107,8 @@ Pengujian mencakup:
 - Skenario 6: Tambah catatan milik sendiri dan tampil di daftar.
 - Skenario 7: Ubah dan hapus catatan sendiri berhasil.
 - Skenario 8: Pencarian catatan hanya mencakup catatan milik sendiri.
+- Skenario 9: Unggah dan unduh lampiran foto/dokumen pada catatan sendiri.
 - Skenario 18: Admin ubah atau hapus catatan karyawan ditolak 403.
-- Skenario 19: Karyawan A tidak bisa melihat, mengubah, atau menghapus catatan milik Karyawan B (403).
-- Skenario 20: Akses seluruh endpoint catatan & profil tanpa autentikasi ditolak 401.
+- Skenario 19: Karyawan A tidak bisa melihat, mengubah, menghapus catatan maupun lampiran milik Karyawan B (403).
+- Skenario 20: Akses seluruh endpoint catatan, profil, dan lampiran tanpa autentikasi ditolak 401.
+- Validasi Keamanan Lampiran: Larangan berkas terlarang (.exe, .sh), batasan ukuran 5 MB, deteksi ekstensi dipalsukan, penyembunyian `path_file`, serta penolakan upload/download oleh admin pada endpoint reguler (403).

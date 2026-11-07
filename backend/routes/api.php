@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AttachmentController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\NoteController;
 use App\Http\Controllers\ProfileController;
@@ -27,4 +28,9 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Catatan Operasional (CRUD + Pencarian dengan ABAC)
     Route::apiResource('notes', NoteController::class);
+
+    // Lampiran Catatan Operasional (Foto & Dokumen di Private Disk)
+    Route::get('/notes/{note}/attachments', [AttachmentController::class, 'index']);
+    Route::post('/notes/{note}/attachments', [AttachmentController::class, 'store']);
+    Route::get('/attachments/{attachment}/download', [AttachmentController::class, 'download']);
 });

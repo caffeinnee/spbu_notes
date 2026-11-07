@@ -27,6 +27,15 @@ class Attachment extends Model
     ];
 
     /**
+     * Sesuai ketentuan: path_file tidak boleh muncul di response API.
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'path_file',
+    ];
+
+    /**
      * Get the attributes that should be cast.
      *
      * @return array<string, string>
