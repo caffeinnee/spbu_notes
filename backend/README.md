@@ -7,8 +7,8 @@ Aplikasi pencatatan operasional SPBU XYZ berbasis Laravel dengan arsitektur keam
 - MySQL 8.x (Laragon)
 - Composer
 
-## Konfigurasi Basis Data
-Koneksi database telah dikonfigurasi di file `.env`:
+## Konfigurasi Basis Data & Cache
+Koneksi database dan cache telah dikonfigurasi di file `.env`:
 ```env
 DB_CONNECTION=mysql
 DB_HOST=127.0.0.1
@@ -16,6 +16,8 @@ DB_PORT=3306
 DB_DATABASE=spbu_notes
 DB_USERNAME=root
 DB_PASSWORD=
+
+CACHE_STORE=file
 ```
 
 ## Menjalankan Migrasi dan Seeder
@@ -59,6 +61,20 @@ Pusat evaluasi otorisasi diimplementasikan secara tersentralisasi pada `App\Poli
 
 ---
 
+## Mekanisme Keamanan PIN Catatan & Rate Limiting (Fase 4)
+- **PIN Opsional per Catatan**: Pemilik dapat mengaktifkan PIN (4 sampai 6 digit angka). Disimpan murni sebagai hash bcrypt (`Hash::make`) di kolom `pin_hash` dan `is_pin_locked = 1`.
+- **Urutan Evaluasi Keamanan**: Cek otorisasi ABAC selalu dilakukan terlebih dahulu. Jika bukan pemilik, ditolak **403 Forbidden** (dan tidak menambah penghitung kegagalan).
+- **Perlindungan Catatan Terkunci (HTTP 423 Locked)**: Operasi `show`, `update`, `delete`, serta `index`, `store`, dan `download` lampiran pada catatan terkunci wajib memiliki izin buka sementara dari Cache. Tanpa izin buka, request ditolak dengan kode status **423 Locked** tanpa membocorkan isi catatan.
+- **Izin Buka Sementara**: Jika verifikasi PIN berhasil, backend memberikan izin buka sementara di Cache dengan TTL 5 menit (300 detik) berbasis kombinasi `(user_id, note_id)`.
+- **Rate Limiting Verifikasi PIN**:
+  - Maksimal 3 kegagalan per kombinasi `(user_id, note_id)`.
+  - Pada kegagalan ke-3, verifikasi dikunci selama 5 menit.
+  - Selama masa lockout, seluruh percobaan (termasuk jika memasukkan PIN yang benar) ditolak dengan **429 Too Many Requests** beserta informasi sisa waktu tunggu (`retry_after_seconds`), dan penghitung tidak bertambah.
+  - Setelah 5 menit berlalu, verifikasi diizinkan kembali dan penghitung kegagalan di-reset ke nol.
+- **Penyembunyian Data Rahasia**: `pin_hash` tidak pernah muncul di JSON response. Pada daftar `GET /api/notes`, isi catatan terkunci disembunyikan, dan pencarian kata kunci `?q=` pada catatan terkunci hanya mencocokkan judul.
+
+---
+
 ## Dokumentasi Endpoint API
 
 ### Autentikasi & Profil (Fase 1)
@@ -72,28 +88,40 @@ Pusat evaluasi otorisasi diimplementasikan secara tersentralisasi pada `App\Poli
 Seluruh endpoint catatan berada di balik middleware `auth:sanctum`:
 - **GET `/api/notes`**:
   - Menampilkan daftar catatan milik pengguna yang sedang login (paginasi default 10 per halaman).
-  - Parameter opsional: `?q=<kata_kunci>` untuk mencari pada judul dan isi dengan parameter binding (aman dari SQL Injection).
+  - Untuk catatan terkunci: field `isi` disembunyikan.
+  - Parameter opsional `?q=<kata_kunci>`: mencocokkan judul & isi untuk catatan biasa; hanya mencocokkan judul untuk catatan terkunci.
 - **POST `/api/notes`**:
   - Membuat catatan baru (`judul`, `isi`).
-  - `user_id` otomatis diambil dari pengguna yang login. Field `is_pin_locked` dan `pin_hash` diabaikan/default kosong (diatur pada Fase 4).
+  - `user_id` otomatis diambil dari pengguna yang login. `is_pin_locked = false`, `pin_hash = null`.
 - **GET `/api/notes/{id}`**:
-  - Menampilkan detail catatan milik sendiri. Mengakses catatan orang lain ditolak dengan 403.
+  - Menampilkan detail catatan milik sendiri (status 423 jika terkunci PIN & belum diverifikasi).
 - **PUT `/api/notes/{id}`**:
-  - Memperbarui catatan milik sendiri. Mengubah catatan orang lain ditolak dengan 403 (termasuk oleh admin).
+  - Memperbarui catatan milik sendiri (status 423 jika terkunci PIN & belum diverifikasi).
 - **DELETE `/api/notes/{id}`**:
-  - Menghapus catatan milik sendiri. Menghapus catatan orang lain ditolak dengan 403 (termasuk oleh admin).
+  - Menghapus catatan milik sendiri (status 423 jika terkunci PIN & belum diverifikasi).
 
 ### Lampiran Catatan (Fase 3)
 Seluruh endpoint lampiran berada di balik middleware `auth:sanctum`:
 - **POST `/api/notes/{note}/attachments`**:
-  - Mengunggah berkas lampiran (multipart/form-data, key `file`).
-  - Maksimal ukuran 5 MB. Validasi ekstensi dan MIME type nyata: foto (`jpg`, `jpeg`, `png`) dan dokumen (`pdf`, `docx`, `xlsx`).
-  - `jenis_file` ditentukan otomatis oleh server (`foto` atau `dokumen`).
-  - Disimpan pada private disk (`local`) dengan nama file acak (`hashName`). `path_file` disembunyikan dari JSON response.
+  - Mengunggah berkas lampiran (multipart/form-data, key `file`). Maksimal 5 MB.
+  - Status 423 jika catatan induk terkunci PIN & belum diverifikasi.
 - **GET `/api/notes/{note}/attachments`**:
-  - Menampilkan daftar lampiran dari catatan milik sendiri. Pengguna lain ditolak 403.
+  - Menampilkan daftar lampiran dari catatan milik sendiri. Status 423 jika terkunci PIN.
 - **GET `/api/attachments/{attachment}/download`**:
-  - Mengunduh berkas lampiran yang lolos otorisasi ABAC. Pengguna lain dan admin ditolak 403.
+  - Mengunduh berkas lampiran privat yang lolos otorisasi ABAC dan lolos verifikasi PIN (423 jika terkunci).
+
+### Keamanan PIN Catatan (Fase 4)
+Seluruh endpoint PIN berada di balik middleware `auth:sanctum`:
+- **POST `/api/notes/{note}/pin`**:
+  - Mengaktifkan PIN pada catatan milik sendiri.
+  - Payload: `{"pin": "1234"}` (4 sampai 6 digit angka).
+  - Status 409 Conflict jika catatan sudah terkunci PIN (PIN tidak bisa ditimpa).
+- **POST `/api/notes/{note}/verify-pin`**:
+  - Memverifikasi PIN catatan milik sendiri.
+  - Payload: `{"pin": "1234"}`.
+  - Jika PIN benar: status 200, membuka izin akses sementara selama 5 menit.
+  - Jika PIN salah 1x atau 2x: status 422 dengan informasi sisa percobaan.
+  - Jika PIN salah 3x: status 429 Too Many Requests, dikunci selama 5 menit.
 
 ---
 
@@ -104,11 +132,16 @@ php artisan test --testdox
 ```
 Pengujian mencakup:
 - Skenario 1 - 5: Registrasi, Login, Profil, Logout, dan Enkripsi Bcrypt.
-- Skenario 6: Tambah catatan milik sendiri dan tampil di daftar.
-- Skenario 7: Ubah dan hapus catatan sendiri berhasil.
-- Skenario 8: Pencarian catatan hanya mencakup catatan milik sendiri.
-- Skenario 9: Unggah dan unduh lampiran foto/dokumen pada catatan sendiri.
-- Skenario 18: Admin ubah atau hapus catatan karyawan ditolak 403.
-- Skenario 19: Karyawan A tidak bisa melihat, mengubah, menghapus catatan maupun lampiran milik Karyawan B (403).
-- Skenario 20: Akses seluruh endpoint catatan, profil, dan lampiran tanpa autentikasi ditolak 401.
-- Validasi Keamanan Lampiran: Larangan berkas terlarang (.exe, .sh), batasan ukuran 5 MB, deteksi ekstensi dipalsukan, penyembunyian `path_file`, serta penolakan upload/download oleh admin pada endpoint reguler (403).
+- Skenario 6 - 8: CRUD Catatan dan Pencarian dengan Parameter Binding.
+- Skenario 9: Unggah dan Unduh Lampiran Foto/Dokumen pada Penyimpanan Privat.
+- Skenario 10: Aktivasi PIN, hash bcrypt pada `pin_hash`, dan penyembunyian PIN mentah.
+- Skenario 11: PIN benar membuka catatan terkunci dan menghapus penghitung gagal.
+- Skenario 12: PIN salah < 3 kali ditolak (422) dan penghitung gagal bertambah.
+- Skenario 13: PIN salah 3 kali mengunci verifikasi selama 5 menit (429).
+- Skenario 14: Percobaan PIN sebelum 5 menit tetap ditolak (429) dengan sisa detik.
+- Skenario 15: Percobaan PIN setelah 5 menit diizinkan kembali (reset penghitung).
+- Skenario 18: Admin ubah/hapus catatan karyawan ditolak 403.
+- Skenario 19: Akses lintas pengguna terhadap catatan & lampiran ditolak 403.
+- Skenario 20: Akses tanpa login ke seluruh endpoint terproteksi ditolak 401.
+- Skenario 21: Pengecekan database bahwa password dan pin_hash berawalan `$2y$`.
+- Uji Tambahan Fase 4: Aktivasi ulang ditolak 409, non-pemilik ditolak 403 tanpa menyentuh cache rate limiter, isolasi lockout antar catatan, proteksi 423 pada show/update/delete/lampiran, kedaluwarsa izin 5 menit, penyembunyian isi di daftar, dan isolasi pencarian.

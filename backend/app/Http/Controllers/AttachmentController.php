@@ -14,11 +14,20 @@ class AttachmentController extends Controller
 {
     /**
      * Menampilkan daftar lampiran untuk suatu catatan.
-     * Otorisasi ABAC: Gate::authorize('viewAttachment', $note).
+     * URUTAN Otorisasi & Keamanan:
+     * 1. ABAC: Gate::authorize('viewAttachment', $note) -> tolak 403 jika bukan pemilik.
+     * 2. PIN: Cek izin buka sementara -> tolak 423 (Locked) jika terkunci.
+     * (PIN adalah verifikasi tambahan terpisah setelah lolos evaluasi ABAC sesuai Bab III).
      */
-    public function index(Note $note): JsonResponse
+    public function index(Request $request, Note $note): JsonResponse
     {
         Gate::authorize('viewAttachment', $note);
+
+        if ($note->isLockedFor($request->user())) {
+            return response()->json([
+                'message' => 'Catatan terkunci dengan PIN. Silakan verifikasi PIN terlebih dahulu.',
+            ], 423);
+        }
 
         $attachments = $note->attachments()->latest()->get();
 
@@ -29,17 +38,20 @@ class AttachmentController extends Controller
 
     /**
      * Mengunggah lampiran baru pada catatan.
-     * Otorisasi ABAC: Gate::authorize('uploadAttachment', $note).
-     * Keamanan:
-     * - Validasi tipe konten nyata (MIME type) & ekstensi: foto (jpg/jpeg/png), dokumen (pdf/docx/xlsx).
-     * - Maksimal ukuran 5 MB (5120 KB).
-     * - jenis_file ditentukan di server.
-     * - Disimpan di disk PRIVAT ('local') dengan nama file acak (hashName).
-     * - path_file disembunyikan dari response JSON.
+     * URUTAN Otorisasi & Keamanan:
+     * 1. ABAC: Gate::authorize('uploadAttachment', $note) -> tolak 403 jika bukan pemilik.
+     * 2. PIN: Cek izin buka sementara -> tolak 423 (Locked) jika terkunci.
+     * 3. Validasi berkas: Foto/Dokumen, max 5 MB, MIME type nyata.
      */
     public function store(Request $request, Note $note): JsonResponse
     {
         Gate::authorize('uploadAttachment', $note);
+
+        if ($note->isLockedFor($request->user())) {
+            return response()->json([
+                'message' => 'Catatan terkunci dengan PIN. Silakan verifikasi PIN terlebih dahulu.',
+            ], 423);
+        }
 
         $request->validate([
             'file' => [
@@ -94,14 +106,22 @@ class AttachmentController extends Controller
 
     /**
      * Mengunduh file lampiran.
-     * Otorisasi ABAC: Gate::authorize('viewAttachment', $note).
+     * URUTAN Otorisasi & Keamanan:
+     * 1. ABAC: Gate::authorize('viewAttachment', $note) -> tolak 403 jika bukan pemilik.
+     * 2. PIN: Cek izin buka sementara -> tolak 423 (Locked) jika terkunci.
+     * 3. Streamed download dari storage privat.
      */
-    public function download(Attachment $attachment): StreamedResponse|JsonResponse
+    public function download(Request $request, Attachment $attachment): StreamedResponse|JsonResponse
     {
         $note = $attachment->note;
 
-        // Otorisasi melalui catatan induk
         Gate::authorize('viewAttachment', $note);
+
+        if ($note->isLockedFor($request->user())) {
+            return response()->json([
+                'message' => 'Catatan terkunci dengan PIN. Silakan verifikasi PIN terlebih dahulu.',
+            ], 423);
+        }
 
         if (! Storage::disk('local')->exists($attachment->path_file)) {
             return response()->json([

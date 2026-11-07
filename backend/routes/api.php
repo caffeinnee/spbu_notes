@@ -26,6 +26,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('/profile', [ProfileController::class, 'update']);
     Route::patch('/profile', [ProfileController::class, 'update']);
 
+    // Keamanan PIN Catatan & Verifikasi (Fase 4)
+    Route::post('/notes/{note}/pin', [NoteController::class, 'setPin']);
+    Route::post('/notes/{note}/verify-pin', [NoteController::class, 'verifyPin']);
+
     // Catatan Operasional (CRUD + Pencarian dengan ABAC)
     Route::apiResource('notes', NoteController::class);
 
