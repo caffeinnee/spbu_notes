@@ -49,52 +49,52 @@ Semua akun dibuat dengan password default `password` (tersimpan dalam bentuk has
 
 *(Tabel pelengkap framework: `personal_access_tokens` untuk autentikasi Laravel Sanctum)*
 
-## Dokumentasi Endpoint API (Fase 1)
+---
 
-### 1. Registrasi Akun
-- **Endpoint**: `POST /api/register`
-- **Akses**: Publik
-- **Payload**:
-  ```json
-  {
-    "username": "ahmad_kasir",
-    "nama_lengkap": "Ahmad Dahlan",
-    "jenis_kelamin": "Laki-laki",
-    "kota_asal": "Yogyakarta",
-    "nomor_hp": "081234567899",
-    "email": "ahmad@spbu.com",
-    "password": "password123"
-  }
-  ```
-- **Keamanan**: `role` otomatis dipaksa menjadi `karyawan` di server. Password di-hash menggunakan `Hash::make()` (bcrypt).
+## Otorisasi Attribute-Based Access Control (ABAC)
+Pusat evaluasi otorisasi diimplementasikan secara tersentralisasi pada `App\Policies\NotePolicy`:
+- **Atribut Subjek**: `user_id` dan `role` (`karyawan` atau `admin_manager`).
+- **Atribut Objek**: `owner_id` (`note.user_id`).
+- **Keputusan**: Akses terhadap catatan pengguna lain ditolak secara konsisten dengan status **HTTP 403 Forbidden** untuk semua role pada endpoint reguler, termasuk larangan ubah dan hapus oleh `admin_manager` terhadap catatan milik karyawan.
 
-### 2. Login
-- **Endpoint**: `POST /api/login`
-- **Akses**: Publik
-- **Payload**:
-  ```json
-  {
-    "email": "ahmad@spbu.com", // atau username: "ahmad_kasir"
-    "password": "password123"
-  }
-  ```
-- **Keamanan**: Menerima identifier email atau username. Jika kredensial salah, menghasilkan pesan kesalahan generik dengan status 401 tanpa membocorkan eksistensi akun.
+---
 
-### 3. Logout
-- **Endpoint**: `POST /api/logout`
-- **Akses**: Terproteksi (`Bearer <token>`)
-- **Tindakan**: Mencabut token personal access yang sedang aktif.
+## Dokumentasi Endpoint API
 
-### 4. Profil Pengguna
-- **Lihat Profil**: `GET /api/profile` (Terproteksi `Bearer <token>`)
-  - Mengembalikan data pengguna pemilik token.
-- **Ubah Profil**: `PUT /api/profile` (Terproteksi `Bearer <token>`)
-  - Hanya dapat mengubah data diri sendiri (`nama_lengkap`, `jenis_kelamin`, `kota_asal`, `nomor_hp`, `email`, `username`, `password`).
-  - `role` tidak dapat diubah lewat endpoint ini (diabaikan/ditolak server).
+### Autentikasi & Profil (Fase 1)
+- **POST `/api/register`**: Registrasi akun baru (publik). `role` otomatis dipaksa menjadi `karyawan`. Password di-hash (bcrypt).
+- **POST `/api/login`**: Login via email atau username (publik). Kredensial salah menghasilkan pesan generik status 401.
+- **POST `/api/logout`**: Mencabut token personal access yang aktif (`Bearer <token>`).
+- **GET `/api/profile`**: Melihat profil sendiri (`Bearer <token>`).
+- **PUT `/api/profile`**: Memperbarui profil sendiri (`Bearer <token>`). `role` tidak dapat diubah.
 
-## Menjalankan Unit & Feature Test
+### Catatan Operasional (Fase 2)
+Seluruh endpoint catatan berada di balik middleware `auth:sanctum`:
+- **GET `/api/notes`**:
+  - Menampilkan daftar catatan milik pengguna yang sedang login (paginasi default 10 per halaman).
+  - Parameter opsional: `?q=<kata_kunci>` untuk mencari pada judul dan isi dengan parameter binding (aman dari SQL Injection).
+- **POST `/api/notes`**:
+  - Membuat catatan baru (`judul`, `isi`).
+  - `user_id` otomatis diambil dari pengguna yang login. Field `is_pin_locked` dan `pin_hash` diabaikan/default kosong (diatur pada Fase 4).
+- **GET `/api/notes/{id}`**:
+  - Menampilkan detail catatan milik sendiri. Mengakses catatan orang lain ditolak dengan 403.
+- **PUT `/api/notes/{id}`**:
+  - Memperbarui catatan milik sendiri. Mengubah catatan orang lain ditolak dengan 403 (termasuk oleh admin).
+- **DELETE `/api/notes/{id}`**:
+  - Menghapus catatan milik sendiri. Menghapus catatan orang lain ditolak dengan 403 (termasuk oleh admin).
+
+---
+
+## Menjalankan Pengujian (Feature Tests)
 ```bash
 cd backend
-php artisan test
+php artisan test --testdox
 ```
-Seluruh skenario uji black box Fase 1 (Skenario 1 - 5 dan Skenario 20) telah terverifikasi sukses.
+Pengujian mencakup:
+- Skenario 1 - 5: Registrasi, Login, Profil, Logout, dan Enkripsi Bcrypt.
+- Skenario 6: Tambah catatan milik sendiri dan tampil di daftar.
+- Skenario 7: Ubah dan hapus catatan sendiri berhasil.
+- Skenario 8: Pencarian catatan hanya mencakup catatan milik sendiri.
+- Skenario 18: Admin ubah atau hapus catatan karyawan ditolak 403.
+- Skenario 19: Karyawan A tidak bisa melihat, mengubah, atau menghapus catatan milik Karyawan B (403).
+- Skenario 20: Akses seluruh endpoint catatan & profil tanpa autentikasi ditolak 401.
