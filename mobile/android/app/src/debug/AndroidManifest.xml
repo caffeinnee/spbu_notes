@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+
+    <!--
+      Izinkan lalu lintas HTTP (cleartext) HANYA untuk build debug saat pengujian lokal (emulator / HP fisik).
+      CATATAN KEAMANAN: Pada lingkungan produksi (release), aplikasi WAJIB menggunakan HTTPS terenkripsi TLS
+      sehingga cleartextTraffic tidak diaktifkan pada manifest utama.
+    -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>
