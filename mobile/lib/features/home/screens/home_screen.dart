@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/app_theme.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../monitoring/screens/monitoring_screen.dart';
 import '../../notes/models/note_model.dart';
 import '../../notes/providers/notes_provider.dart';
 import '../../notes/screens/note_form_screen.dart';
 import '../../notes/widgets/note_card_widget.dart';
+import '../../notes/widgets/pin_dialog.dart';
 import '../../profile/screens/profile_screen.dart';
-import 'monitoring_placeholder_screen.dart';
 
 /// Halaman Utama "Catatan Saya" sesuai spesifikasi terukur antarmuka (UI).
 class HomeScreen extends StatefulWidget {
@@ -48,28 +49,33 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _handleNoteTap(NoteModel note) {
+  Future<void> _handleNoteTap(NoteModel note) async {
     if (note.isPinLocked) {
-      // CATATAN KEAMANAN (Fase 6b):
-      // Catatan terkunci menampilkan info bahwa verifikasi PIN tersedia di tahap berikutnya (Fase 6c),
-      // TANPA memanggil endpoint detail agar tidak memicu 423 Locked.
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Catatan ini terkunci dengan PIN. Fitur verifikasi PIN akan tersedia pada tahap berikutnya.'),
-          backgroundColor: Color(0xFFF57F17),
-          duration: Duration(seconds: 3),
+      // Buka dialog verifikasi PIN untuk catatan terkunci
+      final verified = await showDialog<bool>(
+        context: context,
+        barrierDismissible: true,
+        builder: (_) => PinDialog(
+          noteId: note.id,
+          mode: PinDialogMode.verify,
+          noteTitle: note.judul,
         ),
       );
-      return;
+
+      if (verified != true || !mounted) {
+        return; // Dibatalkan atau belum lolos verifikasi
+      }
     }
 
     // Buka halaman detail & ubah catatan
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => NoteFormScreen(note: note),
-      ),
-    );
+    if (mounted) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => NoteFormScreen(note: note),
+        ),
+      );
+    }
   }
 
   @override
@@ -274,6 +280,7 @@ class _HomeScreenState extends State<HomeScreen> {
               // =========================================================================
               if (user?.isAdmin == true)
                 ListTile(
+                  key: const Key('drawer_monitoring_menu'),
                   leading: const Icon(Icons.query_stats, color: Colors.blueAccent, size: 26),
                   title: const Text(
                     'Monitoring SPBU',
@@ -289,7 +296,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => const MonitoringPlaceholderScreen(),
+                        builder: (_) => const MonitoringScreen(),
                       ),
                     );
                   },

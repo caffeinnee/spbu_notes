@@ -5,11 +5,15 @@ class AppError {
   final String message;
   final int? statusCode;
   final Map<String, String> fieldErrors;
+  final int? remainingAttempts;
+  final int? retryAfterSeconds;
 
   const AppError({
     required this.message,
     this.statusCode,
     this.fieldErrors = const {},
+    this.remainingAttempts,
+    this.retryAfterSeconds,
   });
 
   @override
@@ -37,8 +41,19 @@ class ErrorHandler {
       // 2. Tanggapan HTTP dari Backend
       if (response != null) {
         final data = response.data;
+        int? remainingAttempts;
+        int? retryAfterSeconds;
 
-        // HTTP 422 Unprocessable Content (Validasi Formulir)
+        if (data is Map) {
+          if (data['remaining_attempts'] != null) {
+            remainingAttempts = int.tryParse(data['remaining_attempts'].toString());
+          }
+          if (data['retry_after_seconds'] != null) {
+            retryAfterSeconds = int.tryParse(data['retry_after_seconds'].toString());
+          }
+        }
+
+        // HTTP 422 Unprocessable Content (Validasi Formulir atau PIN Salah)
         if (statusCode == 422) {
           final Map<String, String> fieldErrors = {};
           String mainMessage = 'Data formulir tidak valid. Silakan periksa kembali.';
@@ -63,6 +78,17 @@ class ErrorHandler {
             message: mainMessage,
             statusCode: 422,
             fieldErrors: fieldErrors,
+            remainingAttempts: remainingAttempts,
+          );
+        }
+
+        // HTTP 429 Too Many Requests (Lockout Rate Limiter PIN)
+        if (statusCode == 429) {
+          return AppError(
+            message: _extractMessage(data) ??
+                'Verifikasi PIN terkunci selama 5 menit karena 3 kali kesalahan. Silakan coba lagi nanti.',
+            statusCode: 429,
+            retryAfterSeconds: retryAfterSeconds,
           );
         }
 
@@ -70,7 +96,7 @@ class ErrorHandler {
         if (statusCode == 403) {
           return AppError(
             message: _extractMessage(data) ??
-                'Akses ditolak (403): Anda tidak berhak mengakses atau memodifikasi catatan ini sesuai kebijakan ABAC.',
+                'Akses ditolak (403): Anda tidak berhak mengakses catatan ini sesuai otorisasi ABAC.',
             statusCode: 403,
           );
         }
@@ -88,7 +114,7 @@ class ErrorHandler {
         if (statusCode == 404) {
           return AppError(
             message: _extractMessage(data) ??
-                'Catatan tidak ditemukan atau sudah dihapus dari server.',
+                'Catatan atau lampiran tidak ditemukan atau sudah dihapus dari server.',
             statusCode: 404,
           );
         }
@@ -102,21 +128,12 @@ class ErrorHandler {
           );
         }
 
-        // HTTP 409 Conflict
+        // HTTP 409 Conflict (PIN Sudah Ada)
         if (statusCode == 409) {
           return AppError(
             message: _extractMessage(data) ??
-                'Konflik data: Catatan ini sudah memiliki PIN aktif.',
+                'Catatan sudah terkunci dengan PIN (PIN tidak dapat ditimpa atau diubah).',
             statusCode: 409,
-          );
-        }
-
-        // HTTP 429 Too Many Requests
-        if (statusCode == 429) {
-          return AppError(
-            message: _extractMessage(data) ??
-                'Terlalu banyak percobaan. Harap tunggu beberapa menit sebelum mencoba lagi.',
-            statusCode: 429,
           );
         }
 
@@ -134,6 +151,8 @@ class ErrorHandler {
           return AppError(
             message: customMsg,
             statusCode: statusCode,
+            remainingAttempts: remainingAttempts,
+            retryAfterSeconds: retryAfterSeconds,
           );
         }
       }

@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import '../../../core/api_client.dart';
 import '../../../core/error_handler.dart';
+import '../../../core/file_helper.dart';
+import '../models/attachment_model.dart';
 import '../models/note_model.dart';
 
-/// Provider pengelola state Catatan Operasional (CRUD, Paginasi, Pencarian Debounce).
+/// Provider pengelola state Catatan Operasional (CRUD, Paginasi, PIN, dan Lampiran).
 class NotesProvider with ChangeNotifier {
   final ApiClient _apiClient = ApiClient();
 
@@ -120,7 +123,6 @@ class NotesProvider with ChangeNotifier {
 
       if (response.statusCode == 201 && response.data['note'] != null) {
         final newNote = NoteModel.fromJson(response.data['note'] as Map<String, dynamic>);
-        // Segarkan daftar catatan agar catatan baru langsung tampil di urutan teratas
         await fetchNotes(refresh: true);
         return newNote;
       }
@@ -184,5 +186,91 @@ class NotesProvider with ChangeNotifier {
     } catch (e) {
       throw ErrorHandler.handle(e);
     }
+  }
+
+  // =========================================================================
+  // FITUR PIN CATATAN (Fase 4 & 6c)
+  // =========================================================================
+
+  /// Aktivasi PIN pada catatan lewat POST /api/notes/{noteId}/pin.
+  /// Payload: {"pin": "1234"}
+  Future<void> setPin(int noteId, String pin) async {
+    try {
+      final response = await _apiClient.dio.post('/notes/$noteId/pin', data: {
+        'pin': pin,
+      });
+
+      if (response.statusCode == 200) {
+        final index = _notes.indexWhere((n) => n.id == noteId);
+        if (index != -1) {
+          _notes[index] = _notes[index].copyWith(isPinLocked: true);
+          notifyListeners();
+        }
+      }
+    } catch (e) {
+      throw ErrorHandler.handle(e);
+    }
+  }
+
+  /// Verifikasi PIN catatan lewat POST /api/notes/{noteId}/verify-pin.
+  /// Izin akses sementara berlaku selama 5 menit di backend.
+  Future<bool> verifyPin(int noteId, String pin) async {
+    try {
+      final response = await _apiClient.dio.post('/notes/$noteId/verify-pin', data: {
+        'pin': pin,
+      });
+      return response.statusCode == 200;
+    } catch (e) {
+      throw ErrorHandler.handle(e);
+    }
+  }
+
+  // =========================================================================
+  // FITUR LAMPIRAN CATATAN (Fase 3 & 6c)
+  // =========================================================================
+
+  /// Mengambil daftar lampiran catatan dari GET /api/notes/{noteId}/attachments.
+  Future<List<AttachmentModel>> fetchAttachments(int noteId) async {
+    try {
+      final response = await _apiClient.dio.get('/notes/$noteId/attachments');
+      if (response.statusCode == 200 && response.data['attachments'] != null) {
+        final list = response.data['attachments'] as List<dynamic>;
+        return list.map((a) => AttachmentModel.fromJson(a as Map<String, dynamic>)).toList();
+      }
+      return [];
+    } catch (e) {
+      throw ErrorHandler.handle(e);
+    }
+  }
+
+  /// Mengunggah berkas lampiran lewat POST /api/notes/{noteId}/attachments.
+  Future<AttachmentModel> uploadAttachment(int noteId, String filePath) async {
+    try {
+      final fileName = filePath.split(RegExp(r'[/\\]')).last;
+      final formData = FormData.fromMap({
+        'file': await MultipartFile.fromFile(filePath, filename: fileName),
+      });
+
+      final response = await _apiClient.dio.post(
+        '/notes/$noteId/attachments',
+        data: formData,
+      );
+
+      if (response.statusCode == 201 && response.data['attachment'] != null) {
+        return AttachmentModel.fromJson(response.data['attachment'] as Map<String, dynamic>);
+      }
+      throw const AppError(message: 'Gagal mengunggah berkas lampiran.');
+    } catch (e) {
+      throw ErrorHandler.handle(e);
+    }
+  }
+
+  /// Mengunduh lampiran dari private storage dengan token Bearer dan membukanya via open_filex.
+  /// CATATAN KEAMANAN: Token TIDAK PERNAH ditempel di URL.
+  Future<void> downloadAndOpenAttachment(AttachmentModel attachment) async {
+    await FileHelper.downloadAndOpen(
+      downloadUrl: '/attachments/${attachment.id}/download',
+      fileName: attachment.namaFile,
+    );
   }
 }

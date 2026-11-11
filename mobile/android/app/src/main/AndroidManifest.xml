@@ -2,6 +2,9 @@
     <!-- Izin akses internet untuk berkomunikasi dengan Backend REST API -->
     <uses-permission android:name="android.permission.INTERNET"/>
 
+    <!-- Izin baca penyimpanan untuk kompatibilitas file_picker pada Android 12 ke bawah -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+
     <application
         android:label="Buku Catatan Online"
         android:name="${applicationName}"
@@ -34,12 +37,13 @@
             android:name="flutterEmbedding"
             android:value="2" />
     </application>
-    <!-- Required to query activities that can process text, see:
-         https://developer.android.com/training/package-visibility and
-         https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
 
-         In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
+    <!-- Paket visibilitas untuk Android 11+ (API 30+) agar open_filex dapat membuka aplikasi penampil berkas -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:mimeType="*/*"/>
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

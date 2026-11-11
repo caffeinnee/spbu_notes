@@ -3,9 +3,10 @@ import '../../../core/app_theme.dart';
 import '../models/note_model.dart';
 
 /// Widget Kartu Catatan sesuai spesifikasi terukur antarmuka (UI):
-/// - Margin horizontal 10 dp, tinggi 83 dp, warna putih, sudut membulat 12 dp, bayangan tipis.
+/// - Margin horizontal 10 dp, tinggi minimal 83 dp, warna putih, sudut membulat 12 dp, bayangan tipis.
 /// - Ikon di kiri (lebar 58 dp, SizedBox tetap, fit contain) memakai assets/images/ikon_catatan.png.
 /// - Judul bold 17 sp, tanggal abu format dd-MM-yyyy HH:mm.
+/// - Menampilkan nama pembuat (nama_lengkap & @username) bila tersedia (pada menu Monitoring).
 /// - Ikon gembok untuk catatan yang terkunci PIN.
 /// - Tombol lingkaran abu-abu (#949494) dengan panah putih di kanan.
 class NoteCardWidget extends StatelessWidget {
@@ -21,14 +22,14 @@ class NoteCardWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 83,
+      constraints: const BoxConstraints(minHeight: 83),
       margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: AppTheme.cardWhite,
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.06),
+            color: Colors.black.withValues(alpha: 0.06),
             blurRadius: 4,
             offset: const Offset(0, 2),
           ),
@@ -64,7 +65,7 @@ class NoteCardWidget extends StatelessWidget {
                 ),
                 const SizedBox(width: 12),
 
-                // Judul & Tanggal Catatan
+                // Judul, Pembuat (opsional), & Tanggal Catatan
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -96,11 +97,25 @@ class NoteCardWidget extends StatelessWidget {
                           ],
                         ],
                       ),
-                      const SizedBox(height: 4),
+                      // Identitas pembuat (khusus menu Monitoring)
+                      if (note.creatorName != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          '${note.creatorName} (@${note.creatorUsername ?? ''})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF1565C0),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 3),
                       Text(
                         note.formattedDate,
                         style: const TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 12,
                           color: AppTheme.textMuted,
                         ),
                       ),

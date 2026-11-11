@@ -223,7 +223,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const Text('Jenis Kelamin', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                 const SizedBox(height: 6),
                 DropdownButtonFormField<String>(
-                  value: _selectedJenisKelamin,
+                  initialValue: _selectedJenisKelamin,
                   dropdownColor: Colors.white,
                   decoration: AppTheme.inputDecoration(
                     hintText: 'Pilih Jenis Kelamin',

@@ -5,6 +5,7 @@ import 'core/app_theme.dart';
 import 'features/auth/providers/auth_provider.dart';
 import 'features/auth/screens/login_screen.dart';
 import 'features/home/screens/home_screen.dart';
+import 'features/monitoring/providers/monitoring_provider.dart';
 import 'features/notes/providers/notes_provider.dart';
 
 void main() {
@@ -22,12 +23,13 @@ class SpbuNotesApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider(create: (_) => AuthProvider()..checkAuth()),
         ChangeNotifierProvider(create: (_) => NotesProvider()),
+        ChangeNotifierProvider(create: (_) => MonitoringProvider()),
       ],
       child: MaterialApp(
         title: 'Buku Catatan Online',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.themeData,
-        themeMode: ThemeMode.light, // Paksa tema terang sesuai instruksi SPEC Fase 6b
+        themeMode: ThemeMode.light, // Paksa tema terang sesuai instruksi SPEC
         home: const AuthGate(),
       ),
     );

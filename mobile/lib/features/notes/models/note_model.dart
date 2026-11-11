@@ -3,10 +3,12 @@ class NoteModel {
   final int id;
   final int userId;
   final String judul;
-  final String? isi; // Bernilai null jika catatan terkunci PIN
+  final String? isi; // Bernilai null jika catatan terkunci PIN pada daftar reguler
   final bool isPinLocked;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final String? creatorName; // Khusus endpoint Monitoring: nama_lengkap pembuat
+  final String? creatorUsername; // Khusus endpoint Monitoring: username pembuat
 
   NoteModel({
     required this.id,
@@ -16,6 +18,8 @@ class NoteModel {
     required this.isPinLocked,
     required this.createdAt,
     required this.updatedAt,
+    this.creatorName,
+    this.creatorUsername,
   });
 
   /// Format tanggal abu sesuai spesifikasi: dd-MM-yyyy HH:mm
@@ -44,6 +48,8 @@ class NoteModel {
       updatedAt: json['updated_at'] != null
           ? DateTime.tryParse(json['updated_at'].toString()) ?? DateTime.now()
           : DateTime.now(),
+      creatorName: json['user'] is Map ? json['user']['nama_lengkap'] as String? : null,
+      creatorUsername: json['user'] is Map ? json['user']['username'] as String? : null,
     );
   }
 
@@ -56,6 +62,8 @@ class NoteModel {
       'is_pin_locked': isPinLocked,
       'created_at': createdAt.toIso8601String(),
       'updated_at': updatedAt.toIso8601String(),
+      if (creatorName != null) 'creator_name': creatorName,
+      if (creatorUsername != null) 'creator_username': creatorUsername,
     };
   }
 
@@ -67,6 +75,8 @@ class NoteModel {
     bool? isPinLocked,
     DateTime? createdAt,
     DateTime? updatedAt,
+    String? creatorName,
+    String? creatorUsername,
   }) {
     return NoteModel(
       id: id ?? this.id,
@@ -76,6 +86,8 @@ class NoteModel {
       isPinLocked: isPinLocked ?? this.isPinLocked,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      creatorName: creatorName ?? this.creatorName,
+      creatorUsername: creatorUsername ?? this.creatorUsername,
     );
   }
 }

@@ -13,7 +13,10 @@ dependencies:
 
   dio: ^5.11.1
   provider: ^6.1.5+1
-  flutter_secure_storage: ^11.2.0
+  flutter_secure_storage: 10.3.4
+  file_picker: ^8.1.7
+  path_provider: ^2.1.5
+  open_filex: ^4.6.0
 
 dev_dependencies:
   flutter_test:
