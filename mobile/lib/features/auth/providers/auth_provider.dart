@@ -1,6 +1,6 @@
-import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import '../../../core/api_client.dart';
+import '../../../core/error_handler.dart';
 import '../../../core/storage.dart';
 import '../models/user_model.dart';
 
@@ -60,6 +60,21 @@ class AuthProvider with ChangeNotifier {
     }
   }
 
+  /// Mengambil data profil pengguna terbaru dari GET /api/profile.
+  Future<void> fetchProfile() async {
+    try {
+      final response = await _apiClient.dio.get('/profile');
+      if (response.statusCode == 200 && response.data['user'] != null) {
+        _currentUser = UserModel.fromJson(response.data['user'] as Map<String, dynamic>);
+        notifyListeners();
+      }
+    } catch (e) {
+      final appError = ErrorHandler.handle(e);
+      _errorMessage = appError.message;
+      notifyListeners();
+    }
+  }
+
   /// Login dengan identifier (email atau username) dan password.
   Future<bool> login({required String identifier, required String password}) async {
     _isLoading = true;
@@ -86,23 +101,10 @@ class AuthProvider with ChangeNotifier {
       _isLoading = false;
       notifyListeners();
       return false;
-    } on DioException catch (e) {
-      _isLoading = false;
-      if (e.response != null) {
-        final data = e.response?.data;
-        if (data is Map && data.containsKey('message')) {
-          _errorMessage = data['message'] as String;
-        } else {
-          _errorMessage = 'Kredensial login tidak valid.';
-        }
-      } else {
-        _errorMessage = 'Tidak dapat terhubung ke server backend (${e.message}). Pastikan server Laravel aktif.';
-      }
-      notifyListeners();
-      return false;
     } catch (e) {
       _isLoading = false;
-      _errorMessage = 'Terjadi kesalahan tidak terduga: $e';
+      final appError = ErrorHandler.handle(e);
+      _errorMessage = appError.message;
       notifyListeners();
       return false;
     }
@@ -141,31 +143,64 @@ class AuthProvider with ChangeNotifier {
         return true;
       }
       return false;
-    } on DioException catch (e) {
+    } catch (e) {
       _isLoading = false;
-      if (e.response?.statusCode == 422 && e.response?.data is Map) {
-        final data = e.response!.data as Map;
-        _errorMessage = data['message'] as String? ?? 'Validasi formulir gagal.';
-        if (data.containsKey('errors') && data['errors'] is Map) {
-          final errors = data['errors'] as Map;
-          final Map<String, String> mapped = {};
-          errors.forEach((key, value) {
-            if (value is List && value.isNotEmpty) {
-              mapped[key.toString()] = value.first.toString();
-            }
-          });
-          _fieldErrors = mapped;
-        }
-      } else if (e.response != null && e.response?.data is Map) {
-        _errorMessage = e.response!.data['message'] as String? ?? 'Registrasi gagal.';
-      } else {
-        _errorMessage = 'Gagal terhubung ke server. Periksa koneksi internet Anda.';
+      final appError = ErrorHandler.handle(e);
+      _errorMessage = appError.message;
+      _fieldErrors = appError.fieldErrors;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Memperbarui data profil pengguna lewat PUT /api/profile.
+  /// CATATAN KEAMANAN:
+  /// - Role TIDAK BISA diubah dan TIDAK dikirim dari aplikasi mobile.
+  /// - Password opsional: hanya dikirim bila diisi oleh pengguna.
+  Future<bool> updateProfile({
+    required String username,
+    required String namaLengkap,
+    required String jenisKelamin,
+    required String kotaAsal,
+    required String nomorHp,
+    required String email,
+    String? password,
+  }) async {
+    _isLoading = true;
+    clearErrors();
+    notifyListeners();
+
+    try {
+      final Map<String, dynamic> data = {
+        'username': username,
+        'nama_lengkap': namaLengkap,
+        'jenis_kelamin': jenisKelamin,
+        'kota_asal': kotaAsal,
+        'nomor_hp': nomorHp,
+        'email': email,
+      };
+
+      if (password != null && password.trim().isNotEmpty) {
+        data['password'] = password;
       }
+
+      final response = await _apiClient.dio.put('/profile', data: data);
+
+      if (response.statusCode == 200 && response.data['user'] != null) {
+        _currentUser = UserModel.fromJson(response.data['user'] as Map<String, dynamic>);
+        _isLoading = false;
+        notifyListeners();
+        return true;
+      }
+
+      _isLoading = false;
       notifyListeners();
       return false;
     } catch (e) {
       _isLoading = false;
-      _errorMessage = 'Terjadi kesalahan: $e';
+      final appError = ErrorHandler.handle(e);
+      _errorMessage = appError.message;
+      _fieldErrors = appError.fieldErrors;
       notifyListeners();
       return false;
     }

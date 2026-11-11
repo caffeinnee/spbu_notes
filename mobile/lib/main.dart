@@ -5,6 +5,7 @@ import 'core/app_theme.dart';
 import 'features/auth/providers/auth_provider.dart';
 import 'features/auth/screens/login_screen.dart';
 import 'features/home/screens/home_screen.dart';
+import 'features/notes/providers/notes_provider.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -17,12 +18,16 @@ class SpbuNotesApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider(
-      create: (_) => AuthProvider()..checkAuth(),
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => AuthProvider()..checkAuth()),
+        ChangeNotifierProvider(create: (_) => NotesProvider()),
+      ],
       child: MaterialApp(
         title: 'Buku Catatan Online',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.themeData,
+        themeMode: ThemeMode.light, // Paksa tema terang sesuai instruksi SPEC Fase 6b
         home: const AuthGate(),
       ),
     );
@@ -49,7 +54,7 @@ class AuthGate extends StatelessWidget {
               AppLogoWidget(size: 130),
               SizedBox(height: 32),
               CircularProgressIndicator(
-                valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primaryYellow),
+                valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primaryAmber),
                 strokeWidth: 3,
               ),
               SizedBox(height: 16),
