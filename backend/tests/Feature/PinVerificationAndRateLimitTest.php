@@ -510,4 +510,84 @@ class PinVerificationAndRateLimitTest extends TestCase
             ->assertStatus(200)
             ->assertJsonMissing(['pin_hash']);
     }
+
+    /**
+     * Pengujian Menonaktifkan PIN:
+     * Pemilik dapat menonaktifkan PIN dengan memverifikasi PIN saat ini.
+     * PIN salah ditolak 422, PIN benar menonaktifkan kunci (is_pin_locked = false, pin_hash = null).
+     */
+    public function test_pemilik_dapat_menonaktifkan_pin_dengan_verifikasi_pin_benar(): void
+    {
+        $karyawan = User::factory()->karyawan()->create();
+        $token = $karyawan->createToken('auth_token')->plainTextToken;
+
+        $note = Note::factory()->locked('1234')->create(['user_id' => $karyawan->id]);
+
+        // 1. PIN salah -> 422 dan catatan tetap terkunci
+        $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->deleteJson('/api/notes/' . $note->id . '/pin', ['pin' => '9999'])
+            ->assertStatus(422)
+            ->assertJsonPath('remaining_attempts', 2);
+
+        $note->refresh();
+        $this->assertTrue($note->is_pin_locked);
+
+        // 2. PIN benar -> 200, is_pin_locked = false, pin_hash = null
+        $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->deleteJson('/api/notes/' . $note->id . '/pin', ['pin' => '1234'])
+            ->assertStatus(200)
+            ->assertJsonPath('message', 'PIN catatan berhasil dinonaktifkan.')
+            ->assertJsonPath('note.is_pin_locked', false)
+            ->assertJsonMissing(['pin_hash']);
+
+        $note->refresh();
+        $this->assertFalse($note->is_pin_locked);
+        $this->assertNull($note->pin_hash);
+    }
+
+    /**
+     * Pengujian Keamanan ABAC & Rate Limit saat Menonaktifkan PIN:
+     * - Karyawan lain dan Admin Manager ditolak 403.
+     * - 3 kali salah PIN mengunci verifikasi selama 5 menit (429).
+     */
+    public function test_keamanan_abac_dan_rate_limit_saat_menonaktifkan_pin(): void
+    {
+        $karyawanA = User::factory()->karyawan()->create();
+        $karyawanB = User::factory()->karyawan()->create();
+        $admin = User::factory()->admin()->create();
+
+        $tokenA = $karyawanA->createToken('auth_token')->plainTextToken;
+        $tokenB = $karyawanB->createToken('auth_token')->plainTextToken;
+        $tokenAdmin = $admin->createToken('auth_token')->plainTextToken;
+
+        $note = Note::factory()->locked('1234')->create(['user_id' => $karyawanA->id]);
+
+        // 1. Karyawan B mencoba menonaktifkan PIN milik Karyawan A -> 403
+        $this->withHeader('Authorization', 'Bearer ' . $tokenB)
+            ->deleteJson('/api/notes/' . $note->id . '/pin', ['pin' => '1234'])
+            ->assertStatus(403);
+
+        // 2. Admin mencoba menonaktifkan PIN milik Karyawan A -> 403
+        $this->app['auth']->forgetGuards();
+        $this->withHeader('Authorization', 'Bearer ' . $tokenAdmin)
+            ->deleteJson('/api/notes/' . $note->id . '/pin', ['pin' => '1234'])
+            ->assertStatus(403);
+
+        // 3. Pemilik salah memasukkan PIN 3 kali -> kesalahan ke-3 mengembalikan 429
+        $this->app['auth']->forgetGuards();
+        $this->withHeader('Authorization', 'Bearer ' . $tokenA)
+            ->deleteJson('/api/notes/' . $note->id . '/pin', ['pin' => '0000'])
+            ->assertStatus(422);
+
+        $this->withHeader('Authorization', 'Bearer ' . $tokenA)
+            ->deleteJson('/api/notes/' . $note->id . '/pin', ['pin' => '0000'])
+            ->assertStatus(422);
+
+        $this->withHeader('Authorization', 'Bearer ' . $tokenA)
+            ->deleteJson('/api/notes/' . $note->id . '/pin', ['pin' => '0000'])
+            ->assertStatus(429);
+
+        $note->refresh();
+        $this->assertTrue($note->is_pin_locked);
+    }
 }

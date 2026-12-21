@@ -14,11 +14,11 @@ class AuthController extends Controller
      * Registrasi pengguna baru.
      * Sesuai SPEC Aturan Wajib 2: role SELALU dipaksa 'karyawan', abaikan input role.
      * Sesuai SPEC Aturan Wajib 3: password di-hash dengan Hash::make (bcrypt).
+     * Sesuai Rancangan Skripsi: pendaftaran murni dengan email & identitas pribadi tanpa username.
      */
     public function register(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'username' => ['required', 'string', 'max:255', 'unique:users,username'],
             'nama_lengkap' => ['required', 'string', 'max:255'],
             'jenis_kelamin' => ['required', 'string', 'max:20'],
             'kota_asal' => ['required', 'string', 'max:255'],
@@ -29,7 +29,6 @@ class AuthController extends Controller
 
         // Keamanan: Paksa role menjadi karyawan, cegah eskalasi hak akses dari request
         $user = User::create([
-            'username' => $validated['username'],
             'nama_lengkap' => $validated['nama_lengkap'],
             'jenis_kelamin' => $validated['jenis_kelamin'],
             'kota_asal' => $validated['kota_asal'],
@@ -52,24 +51,22 @@ class AuthController extends Controller
 
     /**
      * Login pengguna.
-     * Menerima identifier berupa email ATAU username, plus password.
+     * Menerima kredensial email dan kata sandi.
      * Sesuai SPEC Bagian 6: jika salah, kembalikan pesan generik status 401.
      */
     public function login(Request $request): JsonResponse
     {
-        $identifier = $request->input('identifier') ?? $request->input('username') ?? $request->input('email');
+        $email = $request->input('email') ?? $request->input('identifier');
         $password = $request->input('password');
 
-        if (! $identifier || ! $password) {
+        if (! $email || ! $password) {
             return response()->json([
-                'message' => 'Email/Username dan kata sandi wajib diisi.',
+                'message' => 'Email dan kata sandi wajib diisi.',
             ], 422);
         }
 
-        // Cari berdasarkan email ATAU username
-        $user = User::where('email', $identifier)
-            ->orWhere('username', $identifier)
-            ->first();
+        // Cari berdasarkan email
+        $user = User::where('email', $email)->first();
 
         // Verifikasi keberadaan user dan kecocokan hash bcrypt password
         if (! $user || ! Hash::check($password, $user->password)) {

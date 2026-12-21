@@ -12,12 +12,11 @@ class AuthAndProfileTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * Skenario 1: Registrasi valid: akun dibuat dengan role karyawan.
+     * Skenario 1: Registrasi valid: akun dibuat dengan role karyawan (tanpa username).
      */
     public function test_skenario_1_registrasi_valid_menghasilkan_role_karyawan(): void
     {
         $payload = [
-            'username' => 'ahmad_kasir',
             'nama_lengkap' => 'Ahmad Dahlan',
             'jenis_kelamin' => 'Laki-laki',
             'kota_asal' => 'Yogyakarta',
@@ -35,7 +34,6 @@ class AuthAndProfileTest extends TestCase
                 'token_type',
                 'user' => [
                     'id',
-                    'username',
                     'nama_lengkap',
                     'jenis_kelamin',
                     'kota_asal',
@@ -47,16 +45,16 @@ class AuthAndProfileTest extends TestCase
                 ],
             ])
             ->assertJsonPath('user.role', 'karyawan')
-            ->assertJsonMissing(['password']);
+            ->assertJsonMissing(['password', 'username']);
 
         // Verifikasi database: role karyawan dan password berupa hash bcrypt
         $this->assertDatabaseHas('users', [
-            'username' => 'ahmad_kasir',
             'email' => 'ahmad@spbu.com',
+            'nama_lengkap' => 'Ahmad Dahlan',
             'role' => 'karyawan',
         ]);
 
-        $user = User::where('username', 'ahmad_kasir')->first();
+        $user = User::where('email', 'ahmad@spbu.com')->first();
         $this->assertNotNull($user);
         $this->assertStringStartsWith('$2y$', $user->password);
         $this->assertTrue(Hash::check('rahasia123', $user->password));
@@ -68,7 +66,6 @@ class AuthAndProfileTest extends TestCase
     public function test_skenario_2_registrasi_dengan_role_admin_manager_tetap_menjadi_karyawan(): void
     {
         $payload = [
-            'username' => 'hacker_admin',
             'nama_lengkap' => 'Percobaan Hacker',
             'jenis_kelamin' => 'Laki-laki',
             'kota_asal' => 'Jakarta',
@@ -84,28 +81,27 @@ class AuthAndProfileTest extends TestCase
             ->assertJsonPath('user.role', 'karyawan');
 
         $this->assertDatabaseHas('users', [
-            'username' => 'hacker_admin',
+            'email' => 'hacker@spbu.com',
             'role' => 'karyawan',
         ]);
 
         $this->assertDatabaseMissing('users', [
-            'username' => 'hacker_admin',
+            'email' => 'hacker@spbu.com',
             'role' => 'admin_manager',
         ]);
     }
 
     /**
-     * Skenario 3: Login valid: berhasil via email maupun username, mengembalikan token.
+     * Skenario 3: Login valid: berhasil via email dan password, mengembalikan token.
      */
-    public function test_skenario_3_login_valid_dengan_email_dan_username_berhasil(): void
+    public function test_skenario_3_login_valid_dengan_email_berhasil(): void
     {
         $user = User::factory()->create([
-            'username' => 'budi_spbu',
             'email' => 'budi.spbu@gmail.com',
             'password' => Hash::make('password123'),
         ]);
 
-        // 3a. Login via Email
+        // Login via Email
         $responseEmail = $this->postJson('/api/login', [
             'email' => 'budi.spbu@gmail.com',
             'password' => 'password123',
@@ -114,18 +110,7 @@ class AuthAndProfileTest extends TestCase
         $responseEmail->assertStatus(200)
             ->assertJsonStructure(['message', 'token', 'token_type', 'user'])
             ->assertJsonPath('user.email', 'budi.spbu@gmail.com')
-            ->assertJsonMissing(['password']);
-
-        // 3b. Login via Username
-        $responseUsername = $this->postJson('/api/login', [
-            'username' => 'budi_spbu',
-            'password' => 'password123',
-        ]);
-
-        $responseUsername->assertStatus(200)
-            ->assertJsonStructure(['message', 'token', 'token_type', 'user'])
-            ->assertJsonPath('user.username', 'budi_spbu')
-            ->assertJsonMissing(['password']);
+            ->assertJsonMissing(['password', 'username']);
     }
 
     /**
@@ -134,7 +119,6 @@ class AuthAndProfileTest extends TestCase
     public function test_skenario_4_login_tidak_valid_ditolak_dengan_pesan_generik(): void
     {
         User::factory()->create([
-            'username' => 'operator1',
             'email' => 'operator1@spbu.com',
             'password' => Hash::make('benar123'),
         ]);
@@ -168,7 +152,6 @@ class AuthAndProfileTest extends TestCase
     public function test_skenario_5_ubah_profil_lalu_logout(): void
     {
         $user = User::factory()->karyawan()->create([
-            'username' => 'siti_awal',
             'nama_lengkap' => 'Siti Awal',
             'kota_asal' => 'Surabaya',
         ]);
@@ -181,7 +164,7 @@ class AuthAndProfileTest extends TestCase
 
         $responseShow->assertStatus(200)
             ->assertJsonPath('user.nama_lengkap', 'Siti Awal')
-            ->assertJsonMissing(['password']);
+            ->assertJsonMissing(['password', 'username']);
 
         // 5b. Ubah profil sendiri & coba ubah role menjadi admin_manager
         $responseUpdate = $this->withHeader('Authorization', 'Bearer ' . $token)
@@ -195,7 +178,7 @@ class AuthAndProfileTest extends TestCase
             ->assertJsonPath('user.nama_lengkap', 'Siti Rahmawati')
             ->assertJsonPath('user.kota_asal', 'Malang')
             ->assertJsonPath('user.role', 'karyawan')
-            ->assertJsonMissing(['password']);
+            ->assertJsonMissing(['password', 'username']);
 
         // Pastikan role di database tetap karyawan
         $this->assertDatabaseHas('users', [

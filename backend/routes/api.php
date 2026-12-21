@@ -30,6 +30,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Keamanan PIN Catatan & Verifikasi (Fase 4)
     Route::post('/notes/{note}/pin', [NoteController::class, 'setPin']);
     Route::post('/notes/{note}/verify-pin', [NoteController::class, 'verifyPin']);
+    Route::delete('/notes/{note}/pin', [NoteController::class, 'removePin']);
 
     // Catatan Operasional (CRUD + Pencarian dengan ABAC)
     Route::apiResource('notes', NoteController::class);
@@ -38,6 +39,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/notes/{note}/attachments', [AttachmentController::class, 'index']);
     Route::post('/notes/{note}/attachments', [AttachmentController::class, 'store']);
     Route::get('/attachments/{attachment}/download', [AttachmentController::class, 'download']);
+    Route::delete('/attachments/{attachment}', [AttachmentController::class, 'destroy']);
 
     // Menu Monitoring Khusus Admin/Manager (Fase 5 - Read-Only)
     Route::prefix('monitoring')->group(function () {

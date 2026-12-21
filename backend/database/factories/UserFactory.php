@@ -24,7 +24,6 @@ class UserFactory extends Factory
     public function definition(): array
     {
         return [
-            'username' => fake()->unique()->userName(),
             'nama_lengkap' => fake()->name(),
             'jenis_kelamin' => fake()->randomElement(['Laki-laki', 'Perempuan']),
             'kota_asal' => fake()->city(),

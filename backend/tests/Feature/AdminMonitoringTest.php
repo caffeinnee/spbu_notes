@@ -29,7 +29,7 @@ class AdminMonitoringTest extends TestCase
         $tokenAdmin = $admin->createToken('auth_token')->plainTextToken;
 
         $karyawanA = User::factory()->karyawan()->create([
-            'username' => 'budi_ops',
+            'email' => 'budi_ops@spbu.com',
             'nama_lengkap' => 'Budi Santoso',
         ]);
         $noteA = Note::factory()->create([
@@ -46,7 +46,7 @@ class AdminMonitoringTest extends TestCase
         Storage::disk('local')->put('attachments/surat_jalan.pdf', 'dokumen surat jalan');
 
         $karyawanB = User::factory()->karyawan()->create([
-            'username' => 'siti_kasir',
+            'email' => 'siti_kasir@spbu.com',
             'nama_lengkap' => 'Siti Rahma',
         ]);
         $noteB = Note::factory()->create([
@@ -70,11 +70,11 @@ class AdminMonitoringTest extends TestCase
             ->assertJsonPath('total', 1)
             ->assertJsonPath('data.0.id', $noteA->id);
 
-        // 16c. Admin mencari berdasarkan identitas pembuat (username: siti_kasir)
-        $responseSearchUsername = $this->withHeader('Authorization', 'Bearer ' . $tokenAdmin)
-            ->getJson('/api/monitoring/notes?q=siti_kasir');
+        // 16c. Admin mencari berdasarkan identitas pembuat (email: siti_kasir@spbu.com)
+        $responseSearchEmail = $this->withHeader('Authorization', 'Bearer ' . $tokenAdmin)
+            ->getJson('/api/monitoring/notes?q=siti_kasir@spbu.com');
 
-        $responseSearchUsername->assertStatus(200)
+        $responseSearchEmail->assertStatus(200)
             ->assertJsonPath('total', 1)
             ->assertJsonPath('data.0.id', $noteB->id);
 
@@ -92,7 +92,8 @@ class AdminMonitoringTest extends TestCase
 
         $responseDetail->assertStatus(200)
             ->assertJsonPath('note.id', $noteA->id)
-            ->assertJsonPath('note.user.username', 'budi_ops');
+            ->assertJsonPath('note.user.email', 'budi_ops@spbu.com')
+            ->assertJsonMissing(['note.user.username']);
 
         // 16f. Admin melihat daftar lampiran karyawan
         $responseAttachments = $this->withHeader('Authorization', 'Bearer ' . $tokenAdmin)
@@ -118,7 +119,7 @@ class AdminMonitoringTest extends TestCase
         $admin = User::factory()->admin()->create();
         $tokenAdmin = $admin->createToken('auth_token')->plainTextToken;
 
-        $karyawan = User::factory()->karyawan()->create(['username' => 'operator_malam']);
+        $karyawan = User::factory()->karyawan()->create(['email' => 'operator_malam@spbu.com']);
         $noteLocked = Note::factory()->locked('8888')->create([
             'user_id' => $karyawan->id,
             'judul' => 'Setoran Akhir Shift 3 Brankas',
@@ -317,7 +318,7 @@ class AdminMonitoringTest extends TestCase
     }
 
     /**
-     * pin_hash serta data pribadi pembuat tidak ada di response monitoring.
+     * pin_hash serta data sensitif pembuat tidak ada di response monitoring.
      */
     public function test_pin_hash_serta_data_pribadi_pembuat_tidak_ada_di_response(): void
     {
@@ -325,7 +326,6 @@ class AdminMonitoringTest extends TestCase
         $tokenAdmin = $admin->createToken('auth_token')->plainTextToken;
 
         $karyawan = User::factory()->karyawan()->create([
-            'username' => 'andi_pompa',
             'nama_lengkap' => 'Andi Wijaya',
             'email' => 'andi.private@spbu.com',
             'nomor_hp' => '081299998888',
@@ -344,17 +344,17 @@ class AdminMonitoringTest extends TestCase
             ->getJson('/api/monitoring/notes');
 
         $responseIndex->assertStatus(200)
-            ->assertJsonPath('data.0.user.username', 'andi_pompa')
+            ->assertJsonPath('data.0.user.email', 'andi.private@spbu.com')
             ->assertJsonPath('data.0.user.nama_lengkap', 'Andi Wijaya')
-            ->assertJsonMissing(['pin_hash', 'email', 'nomor_hp', 'password', 'kota_asal', 'jenis_kelamin']);
+            ->assertJsonMissing(['pin_hash', 'username', 'nomor_hp', 'password', 'kota_asal', 'jenis_kelamin']);
 
         // 2. Pada show monitoring
         $responseShow = $this->withHeader('Authorization', 'Bearer ' . $tokenAdmin)
             ->getJson('/api/monitoring/notes/' . $note->id);
 
         $responseShow->assertStatus(200)
-            ->assertJsonPath('note.user.username', 'andi_pompa')
+            ->assertJsonPath('note.user.email', 'andi.private@spbu.com')
             ->assertJsonPath('note.user.nama_lengkap', 'Andi Wijaya')
-            ->assertJsonMissing(['pin_hash', 'email', 'nomor_hp', 'password', 'kota_asal', 'jenis_kelamin']);
+            ->assertJsonMissing(['pin_hash', 'username', 'nomor_hp', 'password', 'kota_asal', 'jenis_kelamin']);
     }
 }

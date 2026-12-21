@@ -18,9 +18,9 @@ class MonitoringController extends Controller
      * Sesuai SPEC & Bab III:
      * - Hanya menampilkan catatan yang dibuat oleh pengguna dengan role 'karyawan'.
      * - Catatan milik admin sendiri TIDAK dimuat di menu monitoring.
-     * - Parameter 'q': pencarian kata kunci pada judul, isi, username pembuat, atau nama_lengkap pembuat.
+     * - Parameter 'q': pencarian kata kunci pada judul, isi, nama_lengkap pembuat, atau email pembuat.
      * - Isi catatan yang terkunci PIN tetap ditampilkan dan dapat dicari di menu Monitoring.
-     * - Data identitas pembuat dibatasi hanya id, username, dan nama_lengkap (tanpa email, nomor_hp, atau password).
+     * - Data identitas pembuat dibatasi hanya id, nama_lengkap, dan email (tanpa nomor_hp atau password).
      */
     public function index(Request $request): JsonResponse
     {
@@ -28,7 +28,7 @@ class MonitoringController extends Controller
 
         $query = Note::whereHas('user', function ($q) {
             $q->where('role', 'karyawan');
-        })->with(['user:id,username,nama_lengkap'])->latest();
+        })->with(['user:id,nama_lengkap,email'])->latest();
 
         if ($request->filled('q')) {
             $keyword = (string) $request->input('q');
@@ -36,8 +36,8 @@ class MonitoringController extends Controller
                 $subQuery->where('judul', 'like', '%' . $keyword . '%')
                     ->orWhere('isi', 'like', '%' . $keyword . '%')
                     ->orWhereHas('user', function ($userQuery) use ($keyword) {
-                        $userQuery->where('username', 'like', '%' . $keyword . '%')
-                            ->orWhere('nama_lengkap', 'like', '%' . $keyword . '%');
+                        $userQuery->where('nama_lengkap', 'like', '%' . $keyword . '%')
+                            ->orWhere('email', 'like', '%' . $keyword . '%');
                     });
             });
         }
@@ -60,7 +60,7 @@ class MonitoringController extends Controller
     {
         Gate::authorize('monitor', $note);
 
-        $note->load(['user:id,username,nama_lengkap']);
+        $note->load(['user:id,nama_lengkap,email']);
 
         return response()->json([
             'note' => $note,

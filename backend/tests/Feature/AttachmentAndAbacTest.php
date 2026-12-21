@@ -274,4 +274,119 @@ class AttachmentAndAbacTest extends TestCase
         $responseIndex->assertStatus(200)
             ->assertJsonMissing(['path_file']);
     }
+
+    /**
+     * Pengujian Penghapusan Lampiran:
+     * Pemilik catatan dapat menghapus lampiran tertentu, file di storage privat & baris DB terhapus,
+     * sementara lampiran lain pada catatan yang sama tetap utuh.
+     */
+    public function test_pemilik_dapat_menghapus_lampiran_tanpa_menghapus_lampiran_lain(): void
+    {
+        $karyawan = User::factory()->karyawan()->create();
+        $token = $karyawan->createToken('auth_token')->plainTextToken;
+
+        $note = Note::factory()->create(['user_id' => $karyawan->id]);
+
+        // Unggah 2 lampiran: 1 foto dan 1 dokumen
+        $foto = UploadedFile::fake()->image('foto_dihapus.jpg', 400, 400);
+        $pdf = UploadedFile::fake()->create('dokumen_tetap.pdf', 150, 'application/pdf');
+
+        $resFoto = $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->postJson('/api/notes/' . $note->id . '/attachments', ['file' => $foto]);
+        $resFoto->assertStatus(201);
+        $fotoId = $resFoto->json('attachment.id');
+        $fotoModel = Attachment::findOrFail($fotoId);
+
+        $resPdf = $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->postJson('/api/notes/' . $note->id . '/attachments', ['file' => $pdf]);
+        $resPdf->assertStatus(201);
+        $pdfId = $resPdf->json('attachment.id');
+        $pdfModel = Attachment::findOrFail($pdfId);
+
+        Storage::disk('local')->assertExists($fotoModel->path_file);
+        Storage::disk('local')->assertExists($pdfModel->path_file);
+
+        // Hapus hanya lampiran foto
+        $resDelete = $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->deleteJson('/api/attachments/' . $fotoId);
+
+        $resDelete->assertStatus(200)
+            ->assertJsonPath('message', 'Lampiran berhasil dihapus.');
+
+        // Pastikan file foto & record DB-nya terhapus
+        Storage::disk('local')->assertMissing($fotoModel->path_file);
+        $this->assertDatabaseMissing('attachments', ['id' => $fotoId]);
+
+        // Pastikan file dokumen & record DB-nya tetap ada (tidak ikut terhapus)
+        Storage::disk('local')->assertExists($pdfModel->path_file);
+        $this->assertDatabaseHas('attachments', ['id' => $pdfId]);
+
+        // Pastikan GET /api/notes/{id}/attachments hanya mengembalikan 1 lampiran tersisa
+        $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->getJson('/api/notes/' . $note->id . '/attachments')
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'attachments')
+            ->assertJsonPath('attachments.0.id', $pdfId);
+    }
+
+    /**
+     * Pengujian Keamanan ABAC & PIN pada Penghapusan Lampiran:
+     * - Karyawan lain dan Admin Manager ditolak 403 saat mencoba menghapus lampiran karyawan.
+     * - Catatan terkunci PIN tanpa verifikasi ditolak 423; setelah verifikasi PIN berhasil dihapus.
+     */
+    public function test_keamanan_abac_dan_pin_saat_menghapus_lampiran(): void
+    {
+        $karyawanA = User::factory()->karyawan()->create();
+        $karyawanB = User::factory()->karyawan()->create();
+        $admin = User::factory()->admin()->create();
+
+        $tokenA = $karyawanA->createToken('auth_token')->plainTextToken;
+        $tokenB = $karyawanB->createToken('auth_token')->plainTextToken;
+        $tokenAdmin = $admin->createToken('auth_token')->plainTextToken;
+
+        $note = Note::factory()->create([
+            'user_id' => $karyawanA->id,
+            'is_pin_locked' => true,
+            'pin_hash' => bcrypt('1234'),
+        ]);
+
+        $attachment = Attachment::factory()->create([
+            'note_id' => $note->id,
+            'nama_file' => 'bukti_penting.pdf',
+            'path_file' => 'attachments/bukti_penting.pdf',
+        ]);
+        Storage::disk('local')->put('attachments/bukti_penting.pdf', 'isi penting');
+
+        // 1. Karyawan B mencoba menghapus lampiran Karyawan A -> 403 Forbidden
+        $this->withHeader('Authorization', 'Bearer ' . $tokenB)
+            ->deleteJson('/api/attachments/' . $attachment->id)
+            ->assertStatus(403);
+
+        // 2. Admin Manager mencoba menghapus lampiran Karyawan A -> 403 Forbidden
+        $this->app['auth']->forgetGuards();
+        $this->withHeader('Authorization', 'Bearer ' . $tokenAdmin)
+            ->deleteJson('/api/attachments/' . $attachment->id)
+            ->assertStatus(403);
+
+        // 3. Pemilik mencoba menghapus saat PIN belum diverifikasi -> 423 Locked
+        $this->app['auth']->forgetGuards();
+        $this->withHeader('Authorization', 'Bearer ' . $tokenA)
+            ->deleteJson('/api/attachments/' . $attachment->id)
+            ->assertStatus(423);
+
+        Storage::disk('local')->assertExists('attachments/bukti_penting.pdf');
+        $this->assertDatabaseHas('attachments', ['id' => $attachment->id]);
+
+        // 4. Pemilik verifikasi PIN lalu hapus -> 200 OK & terhapus bersih
+        $this->withHeader('Authorization', 'Bearer ' . $tokenA)
+            ->postJson('/api/notes/' . $note->id . '/verify-pin', ['pin' => '1234'])
+            ->assertStatus(200);
+
+        $this->withHeader('Authorization', 'Bearer ' . $tokenA)
+            ->deleteJson('/api/attachments/' . $attachment->id)
+            ->assertStatus(200);
+
+        Storage::disk('local')->assertMissing('attachments/bukti_penting.pdf');
+        $this->assertDatabaseMissing('attachments', ['id' => $attachment->id]);
+    }
 }

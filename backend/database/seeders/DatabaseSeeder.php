@@ -20,13 +20,12 @@ class DatabaseSeeder extends Seeder
     {
         // 1. Akun admin_manager (dibuat via seeder sesuai aturan SPEC bagian 3)
         $admin = User::firstOrCreate(
-            ['username' => 'admin'],
+            ['email' => 'admin@spbu.com'],
             [
                 'nama_lengkap' => 'Manager SPBU XYZ',
                 'jenis_kelamin' => 'Laki-laki',
                 'kota_asal' => 'Jakarta',
                 'nomor_hp' => '081234567890',
-                'email' => 'admin@spbu.com',
                 'role' => 'admin_manager',
                 'password' => Hash::make('password'),
             ]
@@ -34,13 +33,12 @@ class DatabaseSeeder extends Seeder
 
         // 2. Akun karyawan contoh 1
         $karyawan1 = User::firstOrCreate(
-            ['username' => 'budi'],
+            ['email' => 'budi@spbu.com'],
             [
                 'nama_lengkap' => 'Budi Santoso',
                 'jenis_kelamin' => 'Laki-laki',
                 'kota_asal' => 'Bandung',
                 'nomor_hp' => '081234567891',
-                'email' => 'budi@spbu.com',
                 'role' => 'karyawan',
                 'password' => Hash::make('password'),
             ]
@@ -48,13 +46,12 @@ class DatabaseSeeder extends Seeder
 
         // 3. Akun karyawan contoh 2
         $karyawan2 = User::firstOrCreate(
-            ['username' => 'siti'],
+            ['email' => 'siti@spbu.com'],
             [
                 'nama_lengkap' => 'Siti Rahma',
                 'jenis_kelamin' => 'Perempuan',
                 'kota_asal' => 'Surabaya',
                 'nomor_hp' => '081234567892',
-                'email' => 'siti@spbu.com',
                 'role' => 'karyawan',
                 'password' => Hash::make('password'),
             ]

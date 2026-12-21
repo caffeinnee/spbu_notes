@@ -29,7 +29,6 @@ class ProfileController extends Controller
         $user = $request->user();
 
         $validated = $request->validate([
-            'username' => ['sometimes', 'required', 'string', 'max:255', Rule::unique('users', 'username')->ignore($user->id)],
             'nama_lengkap' => ['sometimes', 'required', 'string', 'max:255'],
             'jenis_kelamin' => ['sometimes', 'required', 'string', 'max:20'],
             'kota_asal' => ['sometimes', 'required', 'string', 'max:255'],
@@ -40,7 +39,6 @@ class ProfileController extends Controller
 
         // Ambil hanya atribut profil yang diizinkan (role secara eksplisit diabaikan)
         $updateData = $request->only([
-            'username',
             'nama_lengkap',
             'jenis_kelamin',
             'kota_asal',

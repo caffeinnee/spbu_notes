@@ -131,4 +131,34 @@ class AttachmentController extends Controller
 
         return Storage::disk('local')->download($attachment->path_file, $attachment->nama_file);
     }
+
+    /**
+     * Menghapus lampiran catatan dari storage privat dan database.
+     * URUTAN Otorisasi & Keamanan:
+     * 1. ABAC: Gate::authorize('update', $note) -> tolak 403 jika bukan pemilik.
+     * 2. PIN: Cek izin buka sementara -> tolak 423 (Locked) jika terkunci.
+     * 3. Hapus berkas fisik dari disk 'local' dan hapus baris relasi di tabel attachments.
+     */
+    public function destroy(Request $request, Attachment $attachment): JsonResponse
+    {
+        $note = $attachment->note;
+
+        Gate::authorize('update', $note);
+
+        if ($note->isLockedFor($request->user())) {
+            return response()->json([
+                'message' => 'Catatan terkunci dengan PIN. Silakan verifikasi PIN terlebih dahulu.',
+            ], 423);
+        }
+
+        if ($attachment->path_file && Storage::disk('local')->exists($attachment->path_file)) {
+            Storage::disk('local')->delete($attachment->path_file);
+        }
+
+        $attachment->delete();
+
+        return response()->json([
+            'message' => 'Lampiran berhasil dihapus.',
+        ], 200);
+    }
 }

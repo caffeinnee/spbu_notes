@@ -262,4 +262,79 @@ class NoteController extends Controller
             'remaining_attempts' => 3 - $attempts,
         ], 422);
     }
+
+    /**
+     * Menonaktifkan PIN pada catatan.
+     * URUTAN EVALUASI:
+     * 1. ABAC: Hanya pemilik sah yang diizinkan (Gate::authorize('update', $note)).
+     * 2. Pastikan catatan memang sedang terkunci PIN.
+     * 3. Rate Limiting & Hash::check: Wajib memverifikasi PIN saat ini sebelum menonaktifkan.
+     * 4. Set is_pin_locked = false, pin_hash = null, dan bersihkan cache verifikasi.
+     */
+    public function removePin(Request $request, Note $note): JsonResponse
+    {
+        Gate::authorize('update', $note);
+
+        if (! $note->is_pin_locked) {
+            return response()->json([
+                'message' => 'Catatan ini tidak terkunci PIN.',
+            ], 400);
+        }
+
+        $request->validate([
+            'pin' => ['required', 'string'],
+        ]);
+
+        $userId = $request->user()->id;
+        $noteId = $note->id;
+        $lockoutKey = "pin_lockout:{$userId}:{$noteId}";
+        $attemptsKey = "pin_attempts:{$userId}:{$noteId}";
+        $unlockKey = "pin_unlocked:{$userId}:{$noteId}";
+
+        if (Cache::has($lockoutKey)) {
+            $lockoutUntil = (int) Cache::get($lockoutKey);
+            $remainingSeconds = max(1, $lockoutUntil - now()->timestamp);
+
+            return response()->json([
+                'message' => 'Verifikasi PIN terkunci selama 5 menit karena 3 kali kesalahan. Silakan coba lagi nanti.',
+                'retry_after_seconds' => $remainingSeconds,
+            ], 429);
+        }
+
+        if (Hash::check($request->input('pin'), $note->pin_hash)) {
+            Cache::forget($attemptsKey);
+            Cache::forget($unlockKey);
+
+            $note->update([
+                'is_pin_locked' => false,
+                'pin_hash' => null,
+            ]);
+
+            return response()->json([
+                'message' => 'PIN catatan berhasil dinonaktifkan.',
+                'note' => $note->fresh(),
+            ], 200);
+        }
+
+        $attempts = (int) Cache::get($attemptsKey, 0) + 1;
+
+        if ($attempts >= 3) {
+            Cache::forget($attemptsKey);
+            $lockoutUntil = now()->addMinutes(5)->timestamp;
+            Cache::put($lockoutKey, $lockoutUntil, now()->addMinutes(5));
+
+            return response()->json([
+                'message' => 'PIN salah 3 kali. Verifikasi dikunci selama 5 menit.',
+                'retry_after_seconds' => 300,
+            ], 429);
+        }
+
+        Cache::put($attemptsKey, $attempts, now()->addMinutes(10));
+
+        return response()->json([
+            'message' => 'PIN yang dimasukkan salah.',
+            'attempts' => $attempts,
+            'remaining_attempts' => 3 - $attempts,
+        ], 422);
+    }
 }
