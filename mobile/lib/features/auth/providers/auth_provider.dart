@@ -14,6 +14,10 @@ class AuthProvider with ChangeNotifier {
   String? _errorMessage;
   Map<String, String> _fieldErrors = {};
 
+  /// Callback opsional yang dipanggil saat sesi pengguna berakhir (logout atau token 401 kadaluwarsa)
+  /// untuk membersihkan seluruh state data provider lain.
+  VoidCallback? onSessionEnded;
+
   UserModel? get currentUser => _currentUser;
   bool get isAuthenticated => _currentUser != null;
   bool get isLoading => _isLoading;
@@ -26,6 +30,7 @@ class AuthProvider with ChangeNotifier {
     _apiClient.onSessionExpired = () {
       _currentUser = null;
       _errorMessage = 'Sesi Anda telah berakhir. Silakan login kembali.';
+      onSessionEnded?.call();
       notifyListeners();
     };
   }
@@ -75,15 +80,15 @@ class AuthProvider with ChangeNotifier {
     }
   }
 
-  /// Login dengan identifier (email atau username) dan password.
-  Future<bool> login({required String identifier, required String password}) async {
+  /// Login dengan email dan password.
+  Future<bool> login({required String email, required String password}) async {
     _isLoading = true;
     clearErrors();
     notifyListeners();
 
     try {
       final response = await _apiClient.dio.post('/login', data: {
-        'identifier': identifier,
+        'email': email,
         'password': password,
       });
 
@@ -111,10 +116,10 @@ class AuthProvider with ChangeNotifier {
   }
 
   /// Registrasi akun baru karyawan.
-  /// CATATAN KEAMANAN: Role TIDAK PERNAH dikirim dari aplikasi mobile;
-  /// server selalu memaksakan role 'karyawan' sesuai SPEC Aturan Wajib 2.
+  /// CATATAN KEAMANAN & RANCANGAN UI (Gambar 3.8):
+  /// - Pendaftaran murni menggunakan email & identitas pribadi sesuai Gambar 3.8.
+  /// - Role TIDAK PERNAH dikirim dari aplikasi mobile; server selalu memaksakan role 'karyawan' (SPEC Aturan Wajib 2).
   Future<bool> register({
-    required String username,
     required String namaLengkap,
     required String jenisKelamin,
     required String kotaAsal,
@@ -127,15 +132,16 @@ class AuthProvider with ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.post('/register', data: {
-        'username': username,
+      final data = <String, dynamic>{
         'nama_lengkap': namaLengkap,
         'jenis_kelamin': jenisKelamin,
         'kota_asal': kotaAsal,
         'nomor_hp': nomorHp,
         'email': email,
         'password': password,
-      });
+      };
+
+      final response = await _apiClient.dio.post('/register', data: data);
 
       _isLoading = false;
       if (response.statusCode == 201) {
@@ -158,7 +164,6 @@ class AuthProvider with ChangeNotifier {
   /// - Role TIDAK BISA diubah dan TIDAK dikirim dari aplikasi mobile.
   /// - Password opsional: hanya dikirim bila diisi oleh pengguna.
   Future<bool> updateProfile({
-    required String username,
     required String namaLengkap,
     required String jenisKelamin,
     required String kotaAsal,
@@ -172,7 +177,6 @@ class AuthProvider with ChangeNotifier {
 
     try {
       final Map<String, dynamic> data = {
-        'username': username,
         'nama_lengkap': namaLengkap,
         'jenis_kelamin': jenisKelamin,
         'kota_asal': kotaAsal,
@@ -222,6 +226,7 @@ class AuthProvider with ChangeNotifier {
       _currentUser = null;
       _isLoading = false;
       clearErrors();
+      onSessionEnded?.call();
       notifyListeners();
     }
   }

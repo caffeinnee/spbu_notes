@@ -6,7 +6,7 @@ import '../models/note_model.dart';
 /// - Margin horizontal 10 dp, tinggi minimal 83 dp, warna putih, sudut membulat 12 dp, bayangan tipis.
 /// - Ikon di kiri (lebar 58 dp, SizedBox tetap, fit contain) memakai assets/images/ikon_catatan.png.
 /// - Judul bold 17 sp, tanggal abu format dd-MM-yyyy HH:mm.
-/// - Menampilkan nama pembuat (nama_lengkap & @username) bila tersedia (pada menu Monitoring).
+/// - Menampilkan nama pembuat (nama_lengkap & email) bila tersedia (pada menu Monitoring).
 /// - Ikon gembok untuk catatan yang terkunci PIN.
 /// - Tombol lingkaran abu-abu (#949494) dengan panah putih di kanan.
 class NoteCardWidget extends StatelessWidget {
@@ -101,7 +101,9 @@ class NoteCardWidget extends StatelessWidget {
                       if (note.creatorName != null) ...[
                         const SizedBox(height: 2),
                         Text(
-                          '${note.creatorName} (@${note.creatorUsername ?? ''})',
+                          note.creatorEmail != null
+                              ? '${note.creatorName} (${note.creatorEmail})'
+                              : note.creatorName!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(

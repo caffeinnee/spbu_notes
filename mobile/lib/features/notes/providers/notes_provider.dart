@@ -14,6 +14,7 @@ class NotesProvider with ChangeNotifier {
   List<NoteModel> _notes = [];
   bool _isLoading = false;
   bool _isLoadingMore = false;
+  bool _hasFetched = false;
   String? _errorMessage;
   int _currentPage = 1;
   int _lastPage = 1;
@@ -23,6 +24,7 @@ class NotesProvider with ChangeNotifier {
   List<NoteModel> get notes => _notes;
   bool get isLoading => _isLoading;
   bool get isLoadingMore => _isLoadingMore;
+  bool get hasFetched => _hasFetched;
   String? get errorMessage => _errorMessage;
   int get currentPage => _currentPage;
   int get lastPage => _lastPage;
@@ -40,12 +42,29 @@ class NotesProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  /// Membersihkan seluruh state catatan operasional ke kondisi awal.
+  /// Wajib dipanggil saat logout atau pergantian sesi pengguna untuk menjamin
+  /// tidak ada kebocoran data (data leak) catatan milik akun sebelumnya.
+  void reset() {
+    _notes = [];
+    _isLoading = false;
+    _isLoadingMore = false;
+    _hasFetched = false;
+    _errorMessage = null;
+    _currentPage = 1;
+    _lastPage = 1;
+    _searchQuery = '';
+    _debounceTimer?.cancel();
+    notifyListeners();
+  }
+
   /// Mengambil daftar catatan dari GET /api/notes dengan dukungan paginasi dan pencarian.
   Future<void> fetchNotes({bool refresh = false, String? query}) async {
     if (refresh) {
       _currentPage = 1;
       _isLoading = true;
       _errorMessage = null;
+      _notes = []; // Bersihkan data seketika saat refresh agar tidak ada display flicker catatan usang
       notifyListeners();
     } else if (_notes.isEmpty) {
       _isLoading = true;
@@ -85,6 +104,7 @@ class NotesProvider with ChangeNotifier {
     } finally {
       _isLoading = false;
       _isLoadingMore = false;
+      _hasFetched = true;
       notifyListeners();
     }
   }
@@ -225,6 +245,27 @@ class NotesProvider with ChangeNotifier {
     }
   }
 
+  /// Menonaktifkan PIN pada catatan lewat DELETE /api/notes/{noteId}/pin.
+  /// Memerlukan verifikasi PIN saat ini demi keamanan.
+  Future<void> disablePin(int noteId, String pin) async {
+    try {
+      final response = await _apiClient.dio.delete(
+        '/notes/$noteId/pin',
+        data: {'pin': pin},
+      );
+
+      if (response.statusCode == 200) {
+        final index = _notes.indexWhere((n) => n.id == noteId);
+        if (index != -1) {
+          _notes[index] = _notes[index].copyWith(isPinLocked: false);
+          notifyListeners();
+        }
+      }
+    } catch (e) {
+      throw ErrorHandler.handle(e);
+    }
+  }
+
   // =========================================================================
   // FITUR LAMPIRAN CATATAN (Fase 3 & 6c)
   // =========================================================================
@@ -272,5 +313,15 @@ class NotesProvider with ChangeNotifier {
       downloadUrl: '/attachments/${attachment.id}/download',
       fileName: attachment.namaFile,
     );
+  }
+
+  /// Menghapus lampiran secara permanen lewat DELETE /api/attachments/{attachmentId}.
+  Future<bool> deleteAttachment(int attachmentId) async {
+    try {
+      final response = await _apiClient.dio.delete('/attachments/$attachmentId');
+      return response.statusCode == 200;
+    } catch (e) {
+      throw ErrorHandler.handle(e);
+    }
   }
 }

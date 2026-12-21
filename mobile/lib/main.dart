@@ -25,13 +25,46 @@ class SpbuNotesApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => NotesProvider()),
         ChangeNotifierProvider(create: (_) => MonitoringProvider()),
       ],
-      child: MaterialApp(
-        title: 'Buku Catatan Online',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.themeData,
-        themeMode: ThemeMode.light, // Paksa tema terang sesuai instruksi SPEC
-        home: const AuthGate(),
-      ),
+      child: const _AppRoot(),
+    );
+  }
+}
+
+/// Root internal aplikasi yang menghubungkan listener pembersihan sesi antar-provider.
+class _AppRoot extends StatefulWidget {
+  const _AppRoot();
+
+  @override
+  State<_AppRoot> createState() => _AppRootState();
+}
+
+class _AppRootState extends State<_AppRoot> {
+  @override
+  void initState() {
+    super.initState();
+    // Sambungkan callback onSessionEnded agar saat token 401 kadaluwarsa
+    // atau logout berhasil, seluruh cache catatan lama langsung dikosongkan.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        final auth = context.read<AuthProvider>();
+        auth.onSessionEnded = () {
+          if (mounted) {
+            context.read<NotesProvider>().reset();
+            context.read<MonitoringProvider>().reset();
+          }
+        };
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'SPBU Notes',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.themeData,
+      themeMode: ThemeMode.light, // Paksa tema terang sesuai instruksi SPEC
+      home: const AuthGate(),
     );
   }
 }
@@ -73,9 +106,11 @@ class AuthGate extends StatelessWidget {
       );
     }
 
-    // 2. Jika token ada dan profil valid, langsung masuk ke halaman utama Catatan Saya
+    // 2. Jika token ada dan profil valid, langsung masuk ke halaman utama Catatan Saya.
+    // Gunakan ValueKey dengan ID pengguna unik agar widget tree HomeScreen di-mount
+    // secara bersih dari nol setiap kali terjadi pergantian akun.
     if (auth.isAuthenticated) {
-      return const HomeScreen();
+      return HomeScreen(key: ValueKey('home_${auth.currentUser?.id}'));
     }
 
     // 3. Jika belum terautentikasi, tampilkan halaman Login

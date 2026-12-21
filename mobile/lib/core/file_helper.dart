@@ -30,4 +30,16 @@ class FileHelper {
       throw ErrorHandler.handle(e);
     }
   }
+
+  /// Membuka berkas lokal yang belum diunggah ke backend.
+  static Future<void> openLocal(String filePath) async {
+    try {
+      final result = await OpenFilex.open(filePath);
+      if (result.type != ResultType.done) {
+        throw AppError(message: 'Tidak dapat membuka berkas: ${result.message}');
+      }
+    } catch (e) {
+      throw ErrorHandler.handle(e);
+    }
+  }
 }

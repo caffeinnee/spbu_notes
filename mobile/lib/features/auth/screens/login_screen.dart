@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/app_logo.dart';
 import '../../../core/app_theme.dart';
+import '../../monitoring/providers/monitoring_provider.dart';
+import '../../notes/providers/notes_provider.dart';
 import '../providers/auth_provider.dart';
 import 'register_screen.dart';
 
@@ -31,9 +33,13 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
+    // Bersihkan provider catatan sebelum login agar tidak ada residu data akun lain
+    context.read<NotesProvider>().reset();
+    context.read<MonitoringProvider>().reset();
+
     final authProvider = context.read<AuthProvider>();
     final success = await authProvider.login(
-      identifier: _identifierController.text.trim(),
+      email: _identifierController.text.trim(),
       password: _passwordController.text,
     );
 
@@ -64,7 +70,7 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  // Logo Buku Catatan Online di bagian atas
+                  // Logo SPBU Notes di bagian atas
                   const AppLogoWidget(size: 130),
                   const SizedBox(height: 28),
 
@@ -111,7 +117,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           const SizedBox(height: 16),
                         ],
 
-                        // Input Email / Username
+                        // Input Email
                         TextFormField(
                           key: const Key('login_identifier_field'),
                           controller: _identifierController,
@@ -122,7 +128,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           validator: (value) {
                             if (value == null || value.trim().isEmpty) {
-                              return 'Email atau username wajib diisi';
+                              return 'Email wajib diisi';
                             }
                             return null;
                           },
@@ -235,7 +241,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                   // Footer Copyright
                   const Text(
-                    'Copyright by nurmelly',
+                    'Copyright by Faiz',
                     style: TextStyle(
                       color: Color(0xFF616161),
                       fontSize: 13,

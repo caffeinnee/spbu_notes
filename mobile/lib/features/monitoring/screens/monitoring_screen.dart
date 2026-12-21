@@ -99,7 +99,7 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
                   style: const TextStyle(fontSize: 15, color: AppTheme.textDark),
                   textAlignVertical: TextAlignVertical.center,
                   decoration: const InputDecoration(
-                    hintText: 'Cari judul, isi, atau nama karyawan...',
+                    hintText: 'Cari judul, isi, nama, atau email karyawan...',
                     hintStyle: TextStyle(color: Color(0xFF9E9E9E), fontSize: 14),
                     prefixIcon: Icon(Icons.search, color: Colors.grey, size: 20),
                     border: InputBorder.none,
@@ -128,7 +128,7 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
 
   Widget _buildBody(MonitoringProvider provider) {
     // 1. Loading State Awal
-    if (provider.isLoading && provider.notes.isEmpty) {
+    if (provider.isLoading || !provider.hasFetched) {
       return const Center(
         child: CircularProgressIndicator(
           valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primaryAmber),

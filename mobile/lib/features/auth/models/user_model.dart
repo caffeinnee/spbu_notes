@@ -1,7 +1,6 @@
 /// Model data pengguna yang diterima dari backend.
 class UserModel {
   final int id;
-  final String username;
   final String namaLengkap;
   final String? jenisKelamin;
   final String? kotaAsal;
@@ -11,7 +10,6 @@ class UserModel {
 
   UserModel({
     required this.id,
-    required this.username,
     required this.namaLengkap,
     this.jenisKelamin,
     this.kotaAsal,
@@ -26,7 +24,6 @@ class UserModel {
   factory UserModel.fromJson(Map<String, dynamic> json) {
     return UserModel(
       id: json['id'] as int,
-      username: json['username'] as String? ?? '',
       namaLengkap: json['nama_lengkap'] as String? ?? '',
       jenisKelamin: json['jenis_kelamin'] as String?,
       kotaAsal: json['kota_asal'] as String?,
@@ -39,7 +36,6 @@ class UserModel {
   Map<String, dynamic> toJson() {
     return {
       'id': id,
-      'username': username,
       'nama_lengkap': namaLengkap,
       'jenis_kelamin': jenisKelamin,
       'kota_asal': kotaAsal,

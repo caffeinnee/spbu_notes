@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 enum PinDialogMode {
   verify, // Verifikasi PIN untuk membuka catatan terkunci
   activate, // Aktivasi PIN baru pada catatan yang belum terkunci
+  disable, // Verifikasi PIN saat ini untuk menonaktifkan kunci PIN
 }
 
 /// Dialog PIN untuk Verifikasi Catatan Terkunci atau Aktivasi PIN Baru.
@@ -108,6 +109,12 @@ class _PinDialogState extends State<PinDialog> {
         if (mounted) {
           Navigator.pop(context, true);
         }
+      } else if (widget.mode == PinDialogMode.disable) {
+        // Panggil penonaktifan PIN (memerlukan verifikasi PIN saat ini)
+        await notesProvider.disablePin(widget.noteId, pin);
+        if (mounted) {
+          Navigator.pop(context, true);
+        }
       } else {
         // Panggil verifikasi PIN
         await notesProvider.verifyPin(widget.noteId, pin);
@@ -152,6 +159,7 @@ class _PinDialogState extends State<PinDialog> {
   @override
   Widget build(BuildContext context) {
     final isActivate = widget.mode == PinDialogMode.activate;
+    final isDisable = widget.mode == PinDialogMode.disable;
 
     return AlertDialog(
       key: const Key('pin_dialog'),
@@ -160,14 +168,16 @@ class _PinDialogState extends State<PinDialog> {
       title: Row(
         children: [
           Icon(
-            isActivate ? Icons.lock_outline : Icons.lock,
+            (isActivate || isDisable) ? Icons.lock_outline : Icons.lock,
             color: const Color(0xFFF57F17),
             size: 24,
           ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              isActivate ? 'Kunci Catatan dengan PIN' : 'Kunci Catatan',
+              isActivate
+                  ? 'Kunci Catatan dengan PIN'
+                  : (isDisable ? 'Nonaktifkan PIN Catatan' : 'Kunci Catatan'),
               style: const TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -193,7 +203,7 @@ class _PinDialogState extends State<PinDialog> {
                     border: Border.all(color: AppTheme.primaryAmber),
                   ),
                   child: const Text(
-                    'PENTING: PIN yang sudah diaktifkan TIDAK DAPAT diganti atau dinonaktifkan.',
+                    'PIN akan melindungi catatan ini. Anda dapat menonaktifkannya kapan saja dengan memasukkan PIN.',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
@@ -255,7 +265,9 @@ class _PinDialogState extends State<PinDialog> {
               Text(
                 isActivate
                     ? 'Buat PIN 4 sampai 6 digit angka untuk mengunci catatan:'
-                    : 'Masukkan PIN untuk membuka catatan:',
+                    : (isDisable
+                        ? 'Masukkan PIN saat ini untuk menonaktifkan kunci catatan:'
+                        : 'Masukkan PIN untuk membuka catatan:'),
                 style: const TextStyle(fontSize: 13.5, color: AppTheme.textMuted),
               ),
               const SizedBox(height: 10),
@@ -340,7 +352,9 @@ class _PinDialogState extends State<PinDialog> {
                   child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.textDark),
                 )
               : Text(
-                  isActivate ? 'SIMPAN PIN' : 'BUKA',
+                  isActivate
+                      ? 'SIMPAN PIN'
+                      : (isDisable ? 'NONAKTIFKAN' : 'BUKA'),
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
         ),

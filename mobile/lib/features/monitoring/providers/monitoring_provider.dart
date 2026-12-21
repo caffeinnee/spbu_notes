@@ -14,6 +14,7 @@ class MonitoringProvider with ChangeNotifier {
   List<NoteModel> _notes = [];
   bool _isLoading = false;
   bool _isLoadingMore = false;
+  bool _hasFetched = false;
   String? _errorMessage;
   int _currentPage = 1;
   int _lastPage = 1;
@@ -23,6 +24,7 @@ class MonitoringProvider with ChangeNotifier {
   List<NoteModel> get notes => _notes;
   bool get isLoading => _isLoading;
   bool get isLoadingMore => _isLoadingMore;
+  bool get hasFetched => _hasFetched;
   String? get errorMessage => _errorMessage;
   int get currentPage => _currentPage;
   int get lastPage => _lastPage;
@@ -40,12 +42,28 @@ class MonitoringProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  /// Membersihkan seluruh state monitoring ke kondisi awal.
+  /// Wajib dipanggil saat logout atau pergantian sesi.
+  void reset() {
+    _notes = [];
+    _isLoading = false;
+    _isLoadingMore = false;
+    _hasFetched = false;
+    _errorMessage = null;
+    _currentPage = 1;
+    _lastPage = 1;
+    _searchQuery = '';
+    _debounceTimer?.cancel();
+    notifyListeners();
+  }
+
   /// Mengambil daftar catatan seluruh karyawan dari GET /api/monitoring/notes.
   Future<void> fetchMonitoringNotes({bool refresh = false, String? query}) async {
     if (refresh) {
       _currentPage = 1;
       _isLoading = true;
       _errorMessage = null;
+      _notes = []; // Bersihkan data lama saat refresh
       notifyListeners();
     } else if (_notes.isEmpty) {
       _isLoading = true;
@@ -85,6 +103,7 @@ class MonitoringProvider with ChangeNotifier {
     } finally {
       _isLoading = false;
       _isLoadingMore = false;
+      _hasFetched = true;
       notifyListeners();
     }
   }

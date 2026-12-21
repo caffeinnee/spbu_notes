@@ -15,7 +15,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
 
   final _emailController = TextEditingController();
-  final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   final _namaLengkapController = TextEditingController();
   final _kotaAsalController = TextEditingController();
@@ -29,7 +28,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   void dispose() {
     _emailController.dispose();
-    _usernameController.dispose();
     _passwordController.dispose();
     _namaLengkapController.dispose();
     _kotaAsalController.dispose();
@@ -54,11 +52,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     final auth = context.read<AuthProvider>();
 
-    // CATATAN KEAMANAN: Role tidak dikirim dari aplikasi mobile;
-    // backend selalu memaksakan role 'karyawan' sesuai SPEC Aturan Wajib 2.
+    // CATATAN KEAMANAN & RANCANGAN UI (Gambar 3.8):
+    // - Role tidak dikirim dari aplikasi mobile; backend selalu memaksakan role 'karyawan' (SPEC Aturan Wajib 2).
+    // - Form registrasi murni menggunakan email & data pribadi sesuai Gambar 3.8.
     final success = await auth.register(
       email: _emailController.text.trim(),
-      username: _usernameController.text.trim(),
       password: _passwordController.text,
       namaLengkap: _namaLengkapController.text.trim(),
       jenisKelamin: _selectedJenisKelamin!,
@@ -153,20 +151,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           validator: (val) {
                             if (val == null || val.trim().isEmpty) return 'Email wajib diisi';
                             if (!val.contains('@')) return 'Format email tidak valid';
-                            return null;
-                          },
-                        ),
-                        const SizedBox(height: 12),
-
-                        // Input Username
-                        TextFormField(
-                          controller: _usernameController,
-                          decoration: AppTheme.inputDecoration(
-                            hintText: 'Username (untuk login)',
-                            errorText: auth.fieldErrors['username'],
-                          ),
-                          validator: (val) {
-                            if (val == null || val.trim().isEmpty) return 'Username wajib diisi';
                             return null;
                           },
                         ),

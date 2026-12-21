@@ -1,10 +1,14 @@
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../../../core/api_client.dart';
 import '../../../core/app_theme.dart';
 import '../../../core/error_handler.dart';
+import '../../../core/file_helper.dart';
 import '../models/attachment_model.dart';
 import '../models/note_model.dart';
 import '../providers/notes_provider.dart';
@@ -36,8 +40,16 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
   // State Lampiran (Fase 6c)
   List<AttachmentModel> _attachments = [];
   bool _isLoadingAttachments = false;
-  bool _isUploadingAttachment = false;
+  final bool _isUploadingAttachment = false;
   int? _downloadingAttachmentId;
+  final List<int> _pendingDeleteAttachmentIds = [];
+  final Map<int, String> _pendingUploadPaths = {};
+  int _tempAttachmentIdCounter = -1;
+  final Map<int, Uint8List> _photoBytesCache = {};
+  final Map<int, String> _localFilePaths = {};
+
+  List<AttachmentModel> get _photos => _attachments.where((a) => a.isPhoto).toList();
+  List<AttachmentModel> get _documents => _attachments.where((a) => a.isDocument).toList();
 
   bool get _isEditMode => _currentNote != null;
 
@@ -141,6 +153,12 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
   /// Menyimpan catatan (POST baru atau PUT perbarui).
   Future<void> _handleSave() async {
     if (!_formKey.currentState!.validate()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Judul catatan wajib diisi'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
       return;
     }
 
@@ -155,10 +173,25 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
 
     try {
       if (_isEditMode) {
-        // PUT /api/notes/{id} HANYA mengirim judul dan isi
+        // 1. PUT /api/notes/{id} memperbarui judul dan isi
         final updated = await provider.updateNote(_currentNote!.id, judul: judul, isi: isi);
         if (mounted) {
           setState(() => _currentNote = updated);
+        }
+
+        // 2. Hapus lampiran yang ditandai dengan tombol X saat Simpan ditekan
+        for (final attachmentId in List<int>.from(_pendingDeleteAttachmentIds)) {
+          await provider.deleteAttachment(attachmentId);
+          _pendingDeleteAttachmentIds.remove(attachmentId);
+        }
+
+        // 3. Unggah lampiran baru yang dipilih saat Simpan ditekan
+        for (final entry in List<MapEntry<int, String>>.from(_pendingUploadPaths.entries)) {
+          await provider.uploadAttachment(_currentNote!.id, entry.value);
+          _pendingUploadPaths.remove(entry.key);
+        }
+
+        if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text('Catatan berhasil diperbarui!'),
@@ -266,6 +299,32 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
     }
   }
 
+  /// Menonaktifkan PIN pada catatan yang sedang terkunci (memerlukan verifikasi PIN).
+  Future<void> _handleDisablePinForExistingNote() async {
+    if (!_isEditMode || !_currentNote!.isPinLocked) return;
+
+    final success = await showDialog<bool>(
+      context: context,
+      builder: (_) => PinDialog(
+        noteId: _currentNote!.id,
+        mode: PinDialogMode.disable,
+        noteTitle: _currentNote!.judul,
+      ),
+    );
+
+    if (success == true && mounted) {
+      setState(() {
+        _currentNote = _currentNote!.copyWith(isPinLocked: false);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('PIN catatan berhasil dinonaktifkan.'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    }
+  }
+
   /// Hapus catatan secara permanen.
   Future<void> _handleDelete() async {
     if (!_isEditMode) return;
@@ -325,9 +384,9 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
     }
   }
 
-  /// Pilih dan unggah lampiran berkas (Foto atau Dokumen).
+  /// Pilih dan siapkan lampiran berkas (Foto atau Dokumen) untuk diunggah saat Simpan ditekan.
   Future<void> _pickAndUploadAttachment({required bool isImage}) async {
-    if (!_isEditMode) return;
+    if (!_isEditMode || _isSaving) return;
 
     try {
       final allowedExtensions = isImage
@@ -359,35 +418,35 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
         return;
       }
 
-      setState(() => _isUploadingAttachment = true);
-      final provider = context.read<NotesProvider>();
+      final tempId = _tempAttachmentIdCounter--;
+      final fileName = filePath.split(RegExp(r'[/\\]')).last;
+      final stagedAttachment = AttachmentModel(
+        id: tempId,
+        noteId: _currentNote!.id,
+        namaFile: fileName,
+        pathFile: filePath,
+        jenisFile: isImage ? 'foto' : 'dokumen',
+        mimeType: isImage ? 'image/jpeg' : 'application/octet-stream',
+        ukuranFile: fileSizeBytes,
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
 
-      final newAttachment = await provider.uploadAttachment(_currentNote!.id, filePath);
+      setState(() {
+        _localFilePaths[tempId] = filePath;
+        _pendingUploadPaths[tempId] = filePath;
+        _attachments.insert(0, stagedAttachment);
+      });
 
-      if (mounted) {
-        setState(() {
-          _attachments.insert(0, newAttachment);
-          _isUploadingAttachment = false;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Lampiran berhasil diunggah!'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Lampiran "$fileName" siap diunggah. Tekan Simpan untuk menyimpan.'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
     } catch (e) {
       if (mounted) {
-        setState(() => _isUploadingAttachment = false);
         final err = ErrorHandler.handle(e);
-        if (err.statusCode == 423) {
-          final verified = await _promptReverifyPin();
-          if (!mounted) return;
-          if (verified) {
-            return _pickAndUploadAttachment(isImage: isImage);
-          }
-        }
-        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(err.message), backgroundColor: Colors.redAccent),
         );
@@ -397,6 +456,23 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
 
   /// Unduh dan buka lampiran berkas via open_filex.
   Future<void> _handleDownloadAndOpen(AttachmentModel attachment) async {
+    if (attachment.id < 0) {
+      final localPath = _localFilePaths[attachment.id];
+      if (localPath != null && File(localPath).existsSync()) {
+        try {
+          await FileHelper.openLocal(localPath);
+        } catch (e) {
+          if (mounted) {
+            final err = ErrorHandler.handle(e);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(err.message), backgroundColor: Colors.redAccent),
+            );
+          }
+        }
+      }
+      return;
+    }
+
     setState(() => _downloadingAttachmentId = attachment.id);
 
     try {
@@ -429,7 +505,8 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
     return Form(
       key: _formKey,
       child: Scaffold(
-      backgroundColor: AppTheme.backgroundCream,
+        resizeToAvoidBottomInset: false,
+        backgroundColor: AppTheme.backgroundCream,
       appBar: AppBar(
         backgroundColor: AppTheme.primaryAmber,
         elevation: 0,
@@ -453,6 +530,9 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
               fontWeight: FontWeight.bold,
             ),
             border: InputBorder.none,
+            errorStyle: TextStyle(fontSize: 0, height: 0),
+            isDense: true,
+            contentPadding: EdgeInsets.zero,
           ),
           validator: (val) {
             if (val == null || val.trim().isEmpty) {
@@ -462,25 +542,7 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
           },
         ),
         actions: [
-          // Aksi Kunci dengan PIN untuk catatan yang sudah ada & belum terkunci
-          if (_isEditMode && !_currentNote!.isPinLocked)
-            IconButton(
-              icon: const Icon(Icons.lock_open, color: AppTheme.textDark),
-              tooltip: 'Kunci dengan PIN',
-              onPressed: _isSaving ? null : _handleActivatePinForExistingNote,
-            )
-          else if (_isEditMode && _currentNote!.isPinLocked)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 8),
-              child: Icon(Icons.lock, color: Color(0xFFF57F17)),
-            ),
-
-          if (_isEditMode)
-            IconButton(
-              icon: const Icon(Icons.delete_outline, color: AppTheme.textDark),
-              tooltip: 'Hapus Catatan',
-              onPressed: _isSaving ? null : _handleDelete,
-            ),
+          // 1. Tombol Simpan (Floppy Disk) Sesuai Gambar 3.11
           IconButton(
             key: const Key('note_save_appbar_button'),
             icon: _isSaving
@@ -489,11 +551,35 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
                     height: 20,
                     child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.textDark),
                   )
-                : const Icon(Icons.save, color: AppTheme.textDark),
+                : const Icon(Icons.save, color: AppTheme.textDark, size: 26),
             tooltip: 'Simpan',
             onPressed: _isSaving ? null : _handleSave,
           ),
-          const SizedBox(width: 6),
+
+          // 2. Ikon Gembok (Lock/Lock_Open) Sesuai Gambar 3.11
+          if (_isEditMode && !_currentNote!.isPinLocked)
+            IconButton(
+              key: const Key('note_activate_pin_button'),
+              icon: const Icon(Icons.lock_open, color: AppTheme.textDark, size: 24),
+              tooltip: 'Kunci dengan PIN',
+              onPressed: _isSaving ? null : _handleActivatePinForExistingNote,
+            )
+          else if (_isEditMode && _currentNote!.isPinLocked)
+            IconButton(
+              key: const Key('note_disable_pin_button'),
+              icon: const Icon(Icons.lock, color: AppTheme.textDark, size: 24),
+              tooltip: 'Nonaktifkan PIN',
+              onPressed: _isSaving ? null : _handleDisablePinForExistingNote,
+            ),
+
+          // 3. Tombol Hapus Catatan
+          if (_isEditMode)
+            IconButton(
+              icon: const Icon(Icons.delete_outline, color: AppTheme.textDark, size: 24),
+              tooltip: 'Hapus Catatan',
+              onPressed: _isSaving ? null : _handleDelete,
+            ),
+          const SizedBox(width: 4),
         ],
       ),
       body: _isLoadingDetail
@@ -517,17 +603,17 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              // Suntingan timestamp
-                              if (_isEditMode) ...[
-                                Text(
-                                  'Suntingan • ${_currentNote!.formattedDate}',
-                                  style: const TextStyle(
-                                    color: AppTheme.textMuted,
-                                    fontSize: 12.5,
+                                // Timestamp
+                                if (_isEditMode) ...[
+                                  Text(
+                                    'Edited • ${_currentNote!.formattedDate}',
+                                    style: const TextStyle(
+                                      color: Color(0xFF757575),
+                                      fontSize: 13,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 10),
-                              ],
+                                  const SizedBox(height: 10),
+                                ],
 
                               // Form Opsi Aktivasi PIN saat membuat catatan baru
                               if (!_isEditMode) ...[
@@ -640,20 +726,28 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
                                   border: InputBorder.none,
                                 ),
                               ),
-
-                              const SizedBox(height: 16),
-
-                              // Tampilan Daftar Lampiran (Foto & Dokumen sesuai Gambar 3.11)
-                              if (_isEditMode) ...[
-                                _buildAttachmentsSection(),
-                                const SizedBox(height: 16),
-                              ],
                             ],
                           ),
                         ),
                       ],
                     ),
                   ),
+
+                  // Bagian Foto Lampiran (Latar Belakang Kuning Tanpa Garis, Diletakkan di Bawah Tepat di Atas Dokumen Sesuai Gambar 3.11)
+                  if (_isEditMode && _photos.isNotEmpty)
+                    Container(
+                      width: double.infinity,
+                      color: AppTheme.backgroundCream,
+                      padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: _buildPhotosSection(),
+                      ),
+                    ),
+
+                  // Bagian Dokumen Lampiran (White Bar Tepat di Atas Tombol Upload Sesuai Gambar 3.11)
+                  if (_isEditMode && _documents.isNotEmpty)
+                    _buildDocumentsSection(),
 
                   // Bagian Tombol Upload Lampiran di Bagian Bawah (Sesuai Gambar 3.11)
                   if (_isEditMode) _buildUploadButtonsSection(),
@@ -663,123 +757,233 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
     );
   }
 
-  /// Section Daftar Lampiran Berkas
-  Widget _buildAttachmentsSection() {
-    if (_isLoadingAttachments) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(12.0),
-          child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primaryAmber),
+  /// Menandai lampiran untuk dihapus saat Simpan ditekan (atau membatalkan lampiran baru yang belum disimpan).
+  void _handleRemoveAttachment(AttachmentModel attachment) {
+    if (!_isEditMode || _isSaving) return;
+
+    setState(() {
+      _attachments.removeWhere((a) => a.id == attachment.id);
+      _localFilePaths.remove(attachment.id);
+      _photoBytesCache.remove(attachment.id);
+
+      if (attachment.id < 0) {
+        // Lampiran baru yang belum diunggah ke backend cukup dibatalkan dari antrean
+        _pendingUploadPaths.remove(attachment.id);
+      } else {
+        // Lampiran lama di server ditandai untuk dihapus saat Simpan ditekan
+        if (!_pendingDeleteAttachmentIds.contains(attachment.id)) {
+          _pendingDeleteAttachmentIds.add(attachment.id);
+        }
+      }
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          attachment.id < 0
+              ? 'Lampiran "${attachment.namaFile}" dibatalkan.'
+              : 'Lampiran "${attachment.namaFile}" akan dihapus saat Simpan ditekan.',
         ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  /// Muat bytes foto dari backend via Bearer token ApiClient
+  Future<Uint8List?> _loadPhotoBytes(AttachmentModel foto) async {
+    if (_photoBytesCache.containsKey(foto.id)) {
+      return _photoBytesCache[foto.id];
+    }
+    try {
+      final response = await ApiClient().dio.get<List<int>>(
+        '/attachments/${foto.id}/download',
+        options: Options(responseType: ResponseType.bytes),
+      );
+      if (response.data != null) {
+        final bytes = Uint8List.fromList(response.data!);
+        _photoBytesCache[foto.id] = bytes;
+        return bytes;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Section Tampilan Foto Lampiran (Thumbnail rounded square di atas kertas bergaris sesuai Gambar 3.11)
+  Widget _buildPhotosSection() {
+    if (_photos.length == 1) {
+      return _buildPhotoThumbnail(_photos.first);
+    }
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: _photos.map((foto) => Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: _buildPhotoThumbnail(foto),
+        )).toList(),
+      ),
+    );
+  }
+
+  /// Widget Thumbnail Foto Individual dengan tombol X di sudut kanan atas sesuai Gambar 3.11
+  Widget _buildPhotoThumbnail(AttachmentModel foto) {
+    return Container(
+      width: 170,
+      height: 170,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.15),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Gambar Asli (file lokal jika baru dipilih, atau dari network/cache)
+            GestureDetector(
+              onTap: () => _handleDownloadAndOpen(foto),
+              child: _buildPhotoImage(foto),
+            ),
+
+            // Tombol X (bulat transparan di kanan atas) persis seperti Gambar 3.11
+            Positioned(
+              top: 10,
+              right: 10,
+              child: GestureDetector(
+                onTap: () => _handleRemoveAttachment(foto),
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.7),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.close,
+                    size: 22,
+                    color: Color(0xFF616161),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Menampilkan isi gambar foto
+  Widget _buildPhotoImage(AttachmentModel foto) {
+    final localPath = _localFilePaths[foto.id];
+    if (localPath != null && File(localPath).existsSync()) {
+      return Image.file(
+        File(localPath),
+        fit: BoxFit.cover,
       );
     }
 
-    if (_attachments.isEmpty) {
-      return const SizedBox.shrink();
+    final cachedBytes = _photoBytesCache[foto.id];
+    if (cachedBytes != null) {
+      return Image.memory(
+        cachedBytes,
+        fit: BoxFit.cover,
+      );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Divider(color: Color(0xFFE8E0BC), thickness: 1.5),
-        const SizedBox(height: 8),
-        const Text(
-          'Lampiran Berkas:',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textDark),
-        ),
-        const SizedBox(height: 8),
-
-        // 1. Lampiran Foto (Thumbnail Kotak dengan Preview)
-        ..._attachments.where((a) => a.isPhoto).map((foto) {
-          final isDownloading = _downloadingAttachmentId == foto.id;
-          return Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey.shade300),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 60,
-                  height: 60,
-                  decoration: BoxDecoration(
-                    color: Colors.blueGrey.shade50,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(Icons.image, color: Colors.blueAccent, size: 32),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        foto.namaFile,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(foto.formattedSize, style: const TextStyle(color: Colors.grey, fontSize: 12)),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  icon: isDownloading
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.open_in_new, color: Color(0xFF1565C0)),
-                  tooltip: 'Buka Foto',
-                  onPressed: isDownloading ? null : () => _handleDownloadAndOpen(foto),
-                ),
-              ],
+    return FutureBuilder<Uint8List?>(
+      future: _loadPhotoBytes(foto),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(
+            child: CircularProgressIndicator(
+              strokeWidth: 2.5,
+              valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primaryAmber),
             ),
           );
-        }),
+        }
+        if (snapshot.hasData && snapshot.data != null) {
+          return Image.memory(
+            snapshot.data!,
+            fit: BoxFit.cover,
+          );
+        }
+        return Container(
+          color: Colors.blueGrey.shade100,
+          child: const Center(
+            child: Icon(Icons.image, size: 48, color: Colors.blueGrey),
+          ),
+        );
+      },
+    );
+  }
 
-        // 2. Lampiran Dokumen (Format Sesuai UI Gambar 3.11: box putih dengan ikon file)
-        ..._attachments.where((a) => a.isDocument).map((doc) {
+  /// Section Dokumen Lampiran (Bar putih horizontal tepat di atas tombol upload sesuai Gambar 3.11)
+  Widget _buildDocumentsSection() {
+    return Container(
+      width: double.infinity,
+      color: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: _documents.map((doc) {
           final isDownloading = _downloadingAttachmentId == doc.id;
-          return Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Colors.grey.shade400),
-            ),
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
             child: Row(
               children: [
-                const Icon(Icons.description, color: Color(0xFF455A64), size: 28),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        doc.namaFile,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                      ),
-                      Text(doc.formattedSize, style: const TextStyle(color: Colors.grey, fontSize: 11.5)),
-                    ],
+                // Ikon Dokumen Outline Berbingkai Kotak (Sesuai Gambar 3.11)
+                Container(
+                  width: 28,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Colors.black87, width: 1.5),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  child: const Center(
+                    child: Icon(Icons.description, size: 22, color: Colors.black87),
                   ),
                 ),
-                IconButton(
-                  icon: isDownloading
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.download, color: Color(0xFF1565C0)),
-                  tooltip: 'Unduh & Buka Dokumen',
-                  onPressed: isDownloading ? null : () => _handleDownloadAndOpen(doc),
+                const SizedBox(width: 14),
+                // Nama Dokumen
+                Expanded(
+                  child: GestureDetector(
+                    onTap: isDownloading ? null : () => _handleDownloadAndOpen(doc),
+                    child: Text(
+                      doc.namaFile,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.black87,
+                      ),
+                    ),
+                  ),
                 ),
+                // Tombol X di kanan sesuai Gambar 3.11
+                if (isDownloading)
+                  const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.grey, size: 26),
+                    tooltip: 'Hapus / Tutup Dokumen',
+                    onPressed: () => _handleRemoveAttachment(doc),
+                  ),
               ],
             ),
           );
-        }),
-      ],
+        }).toList(),
+      ),
     );
   }
 

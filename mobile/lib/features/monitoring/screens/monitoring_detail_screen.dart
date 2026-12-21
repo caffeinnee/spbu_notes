@@ -100,7 +100,7 @@ class _MonitoringDetailScreenState extends State<MonitoringDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final creatorName = _currentNote.creatorName ?? 'Karyawan';
-    final creatorUsername = _currentNote.creatorUsername ?? '';
+    final creatorEmail = _currentNote.creatorEmail ?? '';
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundCream,
@@ -180,9 +180,9 @@ class _MonitoringDetailScreenState extends State<MonitoringDetailScreen> {
                                   color: AppTheme.textDark,
                                 ),
                               ),
-                              if (creatorUsername.isNotEmpty)
+                              if (creatorEmail.isNotEmpty)
                                 Text(
-                                  '@$creatorUsername (Karyawan)',
+                                  creatorEmail,
                                   style: const TextStyle(
                                     fontSize: 13,
                                     color: Color(0xFF1565C0),

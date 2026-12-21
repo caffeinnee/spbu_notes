@@ -8,7 +8,7 @@ class NoteModel {
   final DateTime createdAt;
   final DateTime updatedAt;
   final String? creatorName; // Khusus endpoint Monitoring: nama_lengkap pembuat
-  final String? creatorUsername; // Khusus endpoint Monitoring: username pembuat
+  final String? creatorEmail; // Khusus endpoint Monitoring: email pembuat
 
   NoteModel({
     required this.id,
@@ -19,7 +19,7 @@ class NoteModel {
     required this.createdAt,
     required this.updatedAt,
     this.creatorName,
-    this.creatorUsername,
+    this.creatorEmail,
   });
 
   /// Format tanggal abu sesuai spesifikasi: dd-MM-yyyy HH:mm
@@ -49,7 +49,7 @@ class NoteModel {
           ? DateTime.tryParse(json['updated_at'].toString()) ?? DateTime.now()
           : DateTime.now(),
       creatorName: json['user'] is Map ? json['user']['nama_lengkap'] as String? : null,
-      creatorUsername: json['user'] is Map ? json['user']['username'] as String? : null,
+      creatorEmail: json['user'] is Map ? json['user']['email'] as String? : null,
     );
   }
 
@@ -63,7 +63,7 @@ class NoteModel {
       'created_at': createdAt.toIso8601String(),
       'updated_at': updatedAt.toIso8601String(),
       if (creatorName != null) 'creator_name': creatorName,
-      if (creatorUsername != null) 'creator_username': creatorUsername,
+      if (creatorEmail != null) 'creator_email': creatorEmail,
     };
   }
 
@@ -76,7 +76,7 @@ class NoteModel {
     DateTime? createdAt,
     DateTime? updatedAt,
     String? creatorName,
-    String? creatorUsername,
+    String? creatorEmail,
   }) {
     return NoteModel(
       id: id ?? this.id,
@@ -87,7 +87,7 @@ class NoteModel {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       creatorName: creatorName ?? this.creatorName,
-      creatorUsername: creatorUsername ?? this.creatorUsername,
+      creatorEmail: creatorEmail ?? this.creatorEmail,
     );
   }
 }

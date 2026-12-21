@@ -14,7 +14,6 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   final _formKey = GlobalKey<FormState>();
 
-  late final TextEditingController _usernameController;
   late final TextEditingController _namaLengkapController;
   late final TextEditingController _kotaAsalController;
   late final TextEditingController _nomorHpController;
@@ -31,7 +30,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final auth = context.read<AuthProvider>();
     final user = auth.currentUser;
 
-    _usernameController = TextEditingController(text: user?.username ?? '');
     _namaLengkapController = TextEditingController(text: user?.namaLengkap ?? '');
     _kotaAsalController = TextEditingController(text: user?.kotaAsal ?? '');
     _nomorHpController = TextEditingController(text: user?.nomorHp ?? '');
@@ -41,7 +39,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   void dispose() {
-    _usernameController.dispose();
     _namaLengkapController.dispose();
     _kotaAsalController.dispose();
     _nomorHpController.dispose();
@@ -69,7 +66,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     // CATATAN KEAMANAN: Role HANYA ditampilkan, TIDAK PERNAH dikirim ke PUT /profile.
     final success = await auth.updateProfile(
-      username: _usernameController.text.trim(),
       namaLengkap: _namaLengkapController.text.trim(),
       jenisKelamin: _selectedJenisKelamin!,
       kotaAsal: _kotaAsalController.text.trim(),
@@ -186,22 +182,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const SizedBox(height: 14),
                 ],
-
-                // Username
-                const Text('Username', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                const SizedBox(height: 6),
-                TextFormField(
-                  controller: _usernameController,
-                  decoration: AppTheme.inputDecoration(
-                    hintText: 'Username',
-                    errorText: auth.fieldErrors['username'],
-                  ),
-                  validator: (val) {
-                    if (val == null || val.trim().isEmpty) return 'Username wajib diisi';
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 14),
 
                 // Nama Lengkap
                 const Text('Nama Lengkap', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),

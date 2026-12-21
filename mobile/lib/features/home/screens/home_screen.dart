@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/app_theme.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../monitoring/providers/monitoring_provider.dart';
 import '../../monitoring/screens/monitoring_screen.dart';
 import '../../notes/models/note_model.dart';
 import '../../notes/providers/notes_provider.dart';
@@ -120,9 +121,9 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
-          // Judul "Buku Catatan Online" bold di tengah
+          // Judul "SPBU Notes" bold di tengah
           title: const Text(
-            'Buku Catatan Online',
+            'SPBU Notes',
             style: TextStyle(
               color: AppTheme.textDark,
               fontWeight: FontWeight.bold,
@@ -339,6 +340,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     );
 
                     if (confirm == true) {
+                      context.read<NotesProvider>().reset();
+                      context.read<MonitoringProvider>().reset();
                       await auth.logout();
                     }
                   },
@@ -421,8 +424,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildNotesBody(NotesProvider notesProvider) {
-    // 1. Loading State
-    if (notesProvider.isLoading && notesProvider.notes.isEmpty) {
+    // 1. Loading State (sedang proses ambil data atau belum selesai pemuatan awal)
+    if (notesProvider.isLoading || !notesProvider.hasFetched) {
       return const Center(
         child: CircularProgressIndicator(
           valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primaryAmber),
